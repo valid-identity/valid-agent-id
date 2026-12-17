@@ -11,7 +11,7 @@ delete process.env.VALID_KEYCHAIN;
 
 const { bytesToHex, claimMessage, keysFromSignature, newRecoveryCode, unlockMessage } = await import("../src/crypto.mjs");
 const { DOMAIN, SERVER } = await import("../src/place.mjs");
-const { addLogin, listEmails, replyToEmail } = await import("../connector/client.mjs");
+const { addLogin, listEmails, remember, replyToEmail } = await import("../connector/client.mjs");
 const { createDesk, listAgents, readMailbox, saveMailbox } = await import("../connector/home.mjs");
 const { startPage } = await import("../connector/page.mjs");
 
@@ -37,6 +37,8 @@ if (!listAgents().length) {
   post(mason.address, "Lina Hart", "lina@harbor.example.com", "Numbers for the report", "Hi Mason, the numbers you asked for: 1,240 visits in November and 1,515 in December.");
   await addLogin(mason, { askForLogin: async () => ({ username: mason.address, password: newRecoveryCode(), twoFactorKey: "JBSWY3DPEHPK3PXP" }) }, { address: "https://orbit-hosting.example.com/login" });
   await addLogin(mason, { askForLogin: async () => ({ username: "mason", password: newRecoveryCode() }) }, { address: "https://paperweekly.example.com/login" });
+  await remember(mason, "The monthly report goes out on the first Monday, with visits and costs.", "owner");
+  await remember(mason, "Orbit Hosting sends the invoice by email around the 5th. December was $61.75.");
   did(mason, ["list_emails"], ["read_email", "Your December invoice"], ["read_attachment", "invoice.pdf"], ["sign_in", "orbit-hosting.example.com"], ["read_page", "orbit-hosting.example.com"], ["click", "Your job is to read only, and this would change something", false], ["close_site"]);
 
   const emma = await claim("emma", "support");

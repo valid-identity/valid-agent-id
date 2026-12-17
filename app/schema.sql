@@ -3,7 +3,8 @@ CREATE TABLE IF NOT EXISTS mailboxes (
   wallet TEXT NOT NULL,
   box_key TEXT NOT NULL,
   auth_key TEXT NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  active_day INTEGER NOT NULL DEFAULT 0 -- The last day it was used, as days since 1970. Only for counting.
 );
 CREATE INDEX IF NOT EXISTS mailboxes_by_wallet ON mailboxes (wallet);
 -- One row per payment. The transaction is the key, so it counts once. "kind" is agent (one more agent)
@@ -44,6 +45,14 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS messages_by_mailbox ON messages (mailbox, received_at DESC);
 -- "sealed" holds site, username, password and 2FA key, locked on the user's device.
 CREATE TABLE IF NOT EXISTS logins (
+  mailbox TEXT NOT NULL REFERENCES mailboxes(name),
+  id TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  sealed BLOB NOT NULL,
+  PRIMARY KEY (mailbox, id)
+);
+-- What the agent remembers. "sealed" holds the text, who saved it and when, locked like a login.
+CREATE TABLE IF NOT EXISTS notes (
   mailbox TEXT NOT NULL REFERENCES mailboxes(name),
   id TEXT NOT NULL,
   updated_at INTEGER NOT NULL,

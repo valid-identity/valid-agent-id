@@ -1,6 +1,6 @@
 # Valid
 
-An ID for your AI agent: an email address, logins and 2FA codes that are separate from yours.
+An ID for your AI agent: an email address, logins, 2FA codes and memory that are separate from yours.
 
 ![A Valid card for an agent named Nova](site/public/share.png)
 
@@ -54,9 +54,13 @@ The demo prints the address of the page.
 
 - Stored email is encrypted with ML-KEM-768 and X25519. The server sees an email for a moment when it arrives, then locks it.
 - Logins and 2FA keys are encrypted on your computer before they are sent.
-- The keys come from a wallet signature plus a recovery code. Lose both the code and the computer, and nobody can open that agent's email again.
+- Notes in the agent's memory are encrypted the same way. Only the owner can delete one.
+- Every request is signed with ML-DSA-44 and Ed25519. The server checks both.
+- The keys come from a wallet signature plus a recovery code. Lose both the code and the computer, and nobody can open that agent's email, logins or notes again.
 
-The server can see the agent's name, the wallet address, and when an email arrived and how big it is. The encryption code is in `app/src/crypto.mjs`. It uses the [noble](https://paulmillr.com/noble/) libraries and has not been audited by an outside firm.
+The server can see the agent's name, the wallet address, the last day the agent was used, how many logins and notes there are, and when an email arrived and how big it is. `/stats` on the server shows three totals to everyone: wallets, agents, and agents used this week.
+
+The encryption code is in `app/src/crypto.mjs`. It uses the [noble](https://paulmillr.com/noble/) libraries and has not been audited by an outside firm.
 
 ## Tests
 

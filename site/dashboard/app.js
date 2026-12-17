@@ -235,7 +235,7 @@ async function showCode(name) {
   const typed = el("input", { id: "typed", autocomplete: "off", spellcheck: false });
   app.replaceChildren(el("main.code", {}, brand(),
     step(3, "Save your recovery code."),
-    el("p.lead", {}, `On a new computer, you need this code and your wallet to get ${name} back. Without the code, the email and logins stay locked for good. We can't open them either.`),
+    el("p.lead", {}, `On a new computer, you need this code and your wallet to get ${name} back. Without the code, the email, logins and memory stay locked for good. We can't open them either.`),
     ...codeBox(code, name),
     el("label", { htmlFor: "typed" }, "Saved it? Type the last 5 characters of the code"), typed,
     button("Continue", async () => {
@@ -258,11 +258,11 @@ const SAID = {
   reply_email: ["Replied", "Replied to"], delete_emails: ["Deleted emails", "Deleted emails:"], list_logins: ["Looked at the saved logins", ""],
   add_login: ["Saved a login", "Saved the login"], sign_in: ["Signed in", "Signed in to"], sign_up: ["Started a new account", "Started a new account on"], delete_login: ["Deleted a login", "Deleted the login"],
   fill_password: ["Filled in a new password", "Filled in a new password on"], open_email_link: ["Opened a link from an email", "Opened a link from an email:"],
-  read_page: ["Read a page", "Read"], click: ["Pressed something", "Pressed something, now on"], fill: ["Filled in a form", "Filled in a form on"], go_back: ["Went back", "Went back to"], close_site: ["Closed the site", ""],
+  read_page: ["Read a page", "Read"], click: ["Pressed something", "Pressed something, now on"], fill: ["Filled in a form", "Filled in a form on"], go_back: ["Went back", "Went back to"], close_site: ["Closed the site", ""], recall: ["Looked in memory", ""], remember: ["Saved a note to memory", ""],
 };
 const TRIED = {
   list_emails: "look through the inbox", read_email: "read an email", read_attachment: "open a file", reply_email: "reply to an email", delete_emails: "delete emails", list_logins: "see the saved logins", add_login: "save a login", sign_in: "sign in", sign_up: "open an account",
-  delete_login: "delete a login", fill_password: "fill in a password", open_email_link: "open a link from an email", read_page: "read a page", click: "press something", fill: "fill in a form", go_back: "go back", close_site: "close the site",
+  delete_login: "delete a login", fill_password: "fill in a password", open_email_link: "open a link from an email", read_page: "read a page", click: "press something", fill: "fill in a form", go_back: "go back", close_site: "close the site", recall: "look in memory", remember: "save a note to memory",
 };
 
 function desk(state, all) {
@@ -342,6 +342,21 @@ function desk(state, all) {
         }, "line.danger"))))),
       list.length ? "" : el("p.empty", {}, `${name} has no logins yet. Add one, or ask ${name} to open an account.`),
       el("details", { open: !list.length }, el("summary", {}, "Add a login"), el("p", {}, `The login is locked on this computer before it is stored. ${name} can use it after you allow it, and never sees the password.`), form));
+  }
+
+  // ----- Memory
+  async function memory(sheet) {
+    const { notes } = await api("notes");
+    const typed = el("textarea", { id: "note", maxLength: 1000, rows: 3, required: true });
+    const form = el("form.add", { onsubmit: (event) => event.preventDefault() },
+      el("label", { htmlFor: "note" }, `What should ${name} remember?`), typed,
+      button("Save note", async () => { if (!form.reportValidity()) return; await api("notes/add", { text: typed.value }); await show(memory); }));
+    sheet.replaceChildren(
+      el("ul.rows", {}, notes.map(({ id, text, savedBy, savedAt }) => el("li.note", {}, el("p", {}, text),
+        el("span", {}, `${savedBy === "owner" ? "You" : name}, ${when(savedAt)}`),
+        el("div", {}, button("Delete", async () => { await api("notes/delete", { id }); await show(memory); }, "line.danger"))))),
+      notes.length ? "" : el("p.empty", {}, `${name} has not saved anything yet.`),
+      el("details", { open: !notes.length }, el("summary", {}, "Add a note"), el("p", {}, `${name} keeps these notes in every chat and every AI app. They are locked on this computer before they are stored. Only you can delete them. Don't write passwords here, because the AI can read the notes.`), form));
   }
 
   // ----- Activity
@@ -428,7 +443,7 @@ function desk(state, all) {
     }, 2_000);
   }
 
-  const tabs = [["Connect", connect], ["Email", emails], ["Logins", accounts], ["Activity", activity], ["Domain", ownDomain]];
+  const tabs = [["Connect", connect], ["Email", emails], ["Logins", accounts], ["Memory", memory], ["Activity", activity], ["Domain", ownDomain]];
   const bar = el("div.tabs", { role: "tablist", "aria-label": "What to see" }, tabs.map(([label, view]) => el("button", { type: "button", role: "tab", "aria-controls": "panel", onclick: () => show(view) }, label)));
   async function show(view, query) {
     clearInterval(timer);
@@ -459,7 +474,7 @@ function desk(state, all) {
   app.replaceChildren(el("div.desk", {},
     el("aside", {}, brand(), others, el("div.card", {}, canvas), says, stop, work,
       recovery,
-      el("details", {}, el("summary", {}, "Remove from this computer"), el("p", {}, "The email and logins stay stored and locked. Your wallet and the recovery code bring them back. Save the code first."),
+      el("details", {}, el("summary", {}, "Remove from this computer"), el("p", {}, "The email, logins and memory stay stored and locked. Your wallet and the recovery code bring them back. Save the code first."),
         el("label", { htmlFor: "gone" }, "Type the address to remove it"), typed, button("Remove", async () => { await api("forget", { address: typed.value.trim() }); look(""); await begin(); }, "line"))),
     el("main", {}, el("h1.hide", {}, `${name}, ${state.address}`), bar, panel)));
   drawState(); show(state.connectedAt ? emails : connect);

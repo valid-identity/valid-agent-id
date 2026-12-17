@@ -10,12 +10,17 @@ import { isAddress, provenSender } from "./sender.mjs";
 
 const KEY = /^[0-9a-f]{64}$/;
 const BOX_KEY = /^[0-9a-f]{2432}$/;
+const AUTH_KEY = /^[0-9a-f]{2688}$/;
 const MAX_EMAIL_BYTES = 10 * 1024 * 1024;
 const MAX_MESSAGES = 2_000;
 const MAX_MAILBOX_BYTES = 300 * 1024 * 1024;
 const DAILY_FROM_ONE_DOMAIN = 50; // So one sender cannot fill a mailbox.
-const MAX_LOGINS = 200;
-const MAX_LOGIN_BYTES = 8 * 1024;
+const MAX_LOCKED_BYTES = 8 * 1024;
+// What arrives already locked by the owner's device. These are also the names of the tables.
+const LOCKED = {
+  logins: { most: 200, full: "Vault is full", missing: "Login not found" },
+  notes: { most: 500, full: "The memory is full. The owner can delete old notes on their Valid page", missing: "Note not found" },
+};
 const MAX_BODY_BYTES = 100 * 1024;
 const MAX_HEADER = 500; // Longer senders and subjects are cut in the list. The email itself stays whole.
 const DAY_MS = 24 * 60 * 60_000;
@@ -85,7 +90,7 @@ async function claim(request, env) {
   const body = await request.json().catch(() => null);
   const { name, wallet, boxKey, authKey, issuedAt, signature } = body ?? {};
   if (!allowedName(name)) return json({ error: "That name cannot be used" }, 400);
-  if (!BOX_KEY.test(boxKey) || !KEY.test(authKey) || typeof signature !== "string") return json({ error: "Invalid request" }, 400);
+  if (!BOX_KEY.test(boxKey) || !AUTH_KEY.test(authKey) || typeof signature !== "string") return json({ error: "Invalid request" }, 400);
   if (!Number.isInteger(issuedAt) || Math.abs(Date.now() - issuedAt) > CLAIM_WINDOW_MS) return json({ error: "Signature expired" }, 400);
 
   const message = claimMessage({ domain: env.MAIL_DOMAIN, name, boxKey, authKey, issuedAt });
@@ -113,9 +118,19 @@ async function authenticate(request, url, body, env) {
   const time = Number(request.headers.get("x-time"));
   const signature = request.headers.get("x-signature") ?? "";
   if (!name || name.length > 30 || !(Math.abs(Date.now() - time) <= REQUEST_WINDOW_MS)) return null;
-  const mailbox = await env.DB.prepare("SELECT name, auth_key FROM mailboxes WHERE name = ?").bind(name).first();
+  const mailbox = await env.DB.prepare("SELECT name, auth_key, active_day FROM mailboxes WHERE name = ?").bind(name).first();
   if (!mailbox) return null;
-  return verifyRequest(mailbox.auth_key, signature, request.method, url.pathname + url.search, time, body) ? mailbox.name : null;
+  if (!verifyRequest(mailbox.auth_key, signature, request.method, url.pathname + url.search, time, body)) return null;
+  const today = dayOf(Date.now());
+  if (mailbox.active_day !== today) await env.DB.prepare("UPDATE mailboxes SET active_day = ? WHERE name = ?").bind(today, name).run();
+  return mailbox.name;
+}
+
+// For everyone to see: only totals, never which wallet or agent.
+// Known limit: counts all agents each time, keep the totals in a row of their own once there are many.
+async function stats(env) {
+  const totals = await env.DB.prepare("SELECT COUNT(DISTINCT wallet) AS wallets, COUNT(*) AS agents, COALESCE(SUM(active_day > ?), 0) AS activeThisWeek FROM mailboxes").bind(dayOf(Date.now()) - 7).first();
+  return Response.json(totals, { headers: { "cache-control": "public, max-age=300", "access-control-allow-origin": "*" } });
 }
 
 async function listMessages(mailbox, query, env) {
@@ -202,24 +217,24 @@ async function sendReply(mailbox, id, body, env) {
   return json({ id }, 201);
 }
 
-async function listLogins(mailbox, env) {
-  const { results } = await env.DB.prepare("SELECT id, updated_at, sealed FROM logins WHERE mailbox = ? ORDER BY updated_at DESC").bind(mailbox).all();
-  return json({ logins: results.map(({ sealed, ...login }) => ({ ...login, sealed: bytesToHex(new Uint8Array(sealed)) })) });
+async function listLocked(kind, mailbox, env) {
+  const { results } = await env.DB.prepare(`SELECT id, updated_at, sealed FROM ${kind} WHERE mailbox = ? ORDER BY updated_at DESC`).bind(mailbox).all();
+  return json({ [kind]: results.map(({ sealed, ...row }) => ({ ...row, sealed: bytesToHex(new Uint8Array(sealed)) })) });
 }
 
-async function saveLogin(mailbox, id, body, env) {
-  if (!body.length || body.length > MAX_LOGIN_BYTES) return json({ error: "Login is empty or too large" }, 413);
+async function saveLocked(kind, mailbox, id, body, env) {
+  if (!body.length || body.length > MAX_LOCKED_BYTES) return json({ error: "This is empty or too large" }, 413);
   const result = await env.DB.prepare(
-    `INSERT INTO logins (mailbox, id, updated_at, sealed)
-     SELECT ?1, ?2, ?3, ?4 WHERE (SELECT COUNT(*) FROM logins WHERE mailbox = ?1 AND id <> ?2) < ?5
+    `INSERT INTO ${kind} (mailbox, id, updated_at, sealed)
+     SELECT ?1, ?2, ?3, ?4 WHERE (SELECT COUNT(*) FROM ${kind} WHERE mailbox = ?1 AND id <> ?2) < ?5
      ON CONFLICT (mailbox, id) DO UPDATE SET updated_at = excluded.updated_at, sealed = excluded.sealed`,
-  ).bind(mailbox, id, Date.now(), body, MAX_LOGINS).run();
-  return result.meta.changes ? json({ id }) : json({ error: "Vault is full" }, 409);
+  ).bind(mailbox, id, Date.now(), body, LOCKED[kind].most).run();
+  return result.meta.changes ? json({ id }) : json({ error: LOCKED[kind].full }, 409);
 }
 
-async function deleteLogin(mailbox, id, env) {
-  const result = await env.DB.prepare("DELETE FROM logins WHERE mailbox = ? AND id = ?").bind(mailbox, id).run();
-  return result.meta.changes ? json({ id }) : json({ error: "Login not found" }, 404);
+async function deleteLocked(kind, mailbox, id, env) {
+  const result = await env.DB.prepare(`DELETE FROM ${kind} WHERE mailbox = ? AND id = ?`).bind(mailbox, id).run();
+  return result.meta.changes ? json({ id }) : json({ error: LOCKED[kind].missing }, 404);
 }
 
 const proofFor = (env) => async (domain, wallet) => `valid-${(await tag(env, "domain", domain, wallet)).slice(0, 32)}`;
@@ -243,10 +258,11 @@ export default {
   async fetch(request, env) {
     secretOf(env);
     const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/stats") return stats(env);
     const open = request.method === "POST" && { "/claim": claim, "/payments": recordPayment }[url.pathname]; // Without an address of one's own.
     const [, kind, id, ...rest] = url.pathname.split("/");
     const own = kind === "address" && !rest.length;
-    if (!open && !own && (!["messages", "logins", "replies"].includes(kind) || rest.length || (id !== undefined && !UUID.test(id)))) return json({ error: "Not found" }, 404);
+    if (!open && !own && (!["messages", "replies", ...Object.keys(LOCKED)].includes(kind) || rest.length || (id !== undefined && !UUID.test(id)))) return json({ error: "Not found" }, 404);
     const length = request.headers.get("content-length");
     if (request.body && length === null) return json({ error: "Length is missing" }, 411);
     if (Number(length) > MAX_BODY_BYTES) return json({ error: "Request is too large" }, 413);
@@ -260,9 +276,11 @@ export default {
     if (kind === "messages" && request.method === "GET") return id ? readMessage(mailbox, id, env) : listMessages(mailbox, url.searchParams, env);
     if (kind === "messages" && request.method === "DELETE" && id) return deleteMessage(mailbox, id, env);
     if (kind === "replies" && request.method === "PUT" && id) return sendReply(mailbox, id, body, env);
-    if (kind === "logins" && request.method === "GET" && !id) return listLogins(mailbox, env);
-    if (kind === "logins" && request.method === "PUT" && id) return saveLogin(mailbox, id, body, env);
-    if (kind === "logins" && request.method === "DELETE" && id) return deleteLogin(mailbox, id, env);
+    if (Object.hasOwn(LOCKED, kind)) {
+      if (request.method === "GET" && !id) return listLocked(kind, mailbox, env);
+      if (request.method === "PUT" && id) return saveLocked(kind, mailbox, id, body, env);
+      if (request.method === "DELETE" && id) return deleteLocked(kind, mailbox, id, env);
+    }
     return json({ error: "Not found" }, 404);
   },
 

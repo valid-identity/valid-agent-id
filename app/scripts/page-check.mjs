@@ -214,6 +214,19 @@ try {
   assert.deepEqual(["read_page", "reply_email", "sign_up", "delete_emails"].map((t) => tools.includes(t)), [true, false, false, false]);
   pass("a researcher knows its name and role, and has no tool to send, sign up or delete");
   assert.match((await call("list_emails", { search: "parcel" })).content[0].text, /Your order 3/);
+  assert.ok(!(await call("remember", { text: "The client prefers short reports" })).isError);
+  await tab.getByRole("tab", { name: "Memory" }).click();
+  await tab.getByText("The client prefers short reports").waitFor();
+  await tab.getByText("Add a note").click();
+  await tab.getByLabel(`What should ${Name} remember?`).fill("Reports are due on Fridays");
+  await tab.getByRole("button", { name: "Save note" }).click();
+  await tab.locator(".note", { hasText: "Reports are due on Fridays" }).getByText(/^You,/).waitFor();
+  assert.match((await call("recall", { search: "fridays" })).content[0].text, /"savedBy": "owner"/);
+  await shot("memory");
+  await tab.locator(".note", { hasText: "short reports" }).getByRole("button", { name: "Delete" }).click();
+  await tab.getByText("The client prefers short reports").waitFor({ state: "detached" });
+  assert.match((await call("recall", { search: "short" })).content[0].text, /^(?![\s\S]*short reports)/);
+  pass("the owner reads, adds and deletes notes, and the agent sees the same memory");
   await tab.getByRole("button", { name: `Stop ${Name}` }).click();
   await tab.getByText(`${Name} is stopped`).waitFor();
   assert.deepEqual([(await call("list_emails")).isError, /Only they can let you work/.test((await call("list_logins")).content[0].text)], [true, true]);
@@ -224,8 +237,8 @@ try {
   await tab.getByRole("button", { name: "work again" }).click();
   await tab.getByText("is working, read only").waitFor();
   assert.ok(!(await call("list_emails")).isError);
-  assert.equal(createDesk(mailbox).activity().length, 4);
-  for (const word of ["parcel", "list_emails", "hosting.example"]) assert.ok(!stored().includes(word), `${word} is readable on disk`);
+  assert.equal(createDesk(mailbox).activity().length, 7);
+  for (const word of ["parcel", "list_emails", "hosting.example", "Fridays"]) assert.ok(!stored().includes(word), `${word} is readable on disk`);
   pass("Stop works at once on a running connector, and the owner sees what it did");
 
   // A second agent, with another job. Each one only sees its own things.
@@ -352,7 +365,7 @@ try {
   assert.deepEqual(listAgents(), [address]);
 
   await tab.setViewportSize({ width: 375, height: 812 });
-  for (const view of ["Email", "Logins", "Activity", "Domain"]) {
+  for (const view of ["Email", "Logins", "Memory", "Activity", "Domain"]) {
     await tab.getByRole("tab", { name: view }).click();
     await tab.waitForTimeout(300);
     assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${view} is too wide on a phone`);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cleanJob, jobOf, ROLES } from "../connector/jobs.mjs";
+import { cleanJob, introduce, jobOf, ROLES } from "../connector/jobs.mjs";
 
 test("each ability the owner leaves off takes the tools for it away", () => {
   const readOnly = jobOf({ title: "Night reader", can: [] });
@@ -12,6 +12,12 @@ test("each ability the owner leaves off takes the tools for it away", () => {
   assert.deepEqual(jobOf("assistant").never, []);
   assert.equal(jobOf("shopper").neverPays, true);
   for (const { id } of ROLES) assert.equal(cleanJob(id), id);
+});
+
+test("every role can look in memory and save a note, and no role can delete one", () => {
+  for (const job of [...ROLES.map(({ id }) => id), { title: "Night reader", can: [] }]) assert.ok(!jobOf(job).never.some((tool) => ["recall", "remember"].includes(tool)));
+  const longest = introduce({ name: "n".repeat(30), address: `${"n".repeat(30)}@valididentity.pro` }, { title: "t".repeat(24), work: "" });
+  assert.match(longest.slice(0, 512), /recall[\s\S]*remember what will matter later\./);
 });
 
 test("a role that is broken, unknown or smuggles in orders is refused, and counts as read only", () => {

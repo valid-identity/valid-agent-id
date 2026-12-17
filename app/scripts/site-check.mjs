@@ -46,6 +46,10 @@ try {
     await tab.getByRole("button", { name: "Save login" }).click();
     await tab.getByText("hosting.example").waitFor();
     assert.ok(!(await tab.evaluate(() => JSON.stringify({ ...sessionStorage, ...localStorage }))).includes("not-kept"));
+    await tab.getByRole("tab", { name: "Memory" }).click();
+    await tab.getByLabel("What should Mason remember?").fill("Reports are due on Fridays");
+    await tab.getByRole("button", { name: "Save note" }).click();
+    await tab.getByText("Reports are due on Fridays").waitFor();
     for (const name of ["Activity", "Domain"]) await tab.getByRole("tab", { name }).click();
     await tab.getByText("No domain? You don't need one").waitFor();
     await tab.getByRole("button", { name: "Stop Mason" }).click();
@@ -58,7 +62,7 @@ try {
     await tab.getByRole("button", { name: "Add an agent" }).click();
     await at("/start/");
     assert.deepEqual(errors, []);
-    console.log(`PASS on ${label}: Sign in, four steps, dashboard with Connect, email, logins and Stop`);
+    console.log(`PASS on ${label}: Sign in, four steps, dashboard with Connect, email, logins, memory and Stop`);
     await context.close();
   }
 } finally { await chrome.close(); }

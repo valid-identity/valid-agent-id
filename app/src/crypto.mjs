@@ -2,10 +2,15 @@ import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
+import { shake256 } from "@noble/hashes/sha3.js";
 import { bytesToHex, concatBytes, hexToBytes, randomBytes, utf8ToBytes } from "@noble/hashes/utils.js";
-import { ml_kem768_x25519 as hybrid } from "@noble/post-quantum/hybrid.js";
+import { combineSigners, ecSigner, expandSeedXof, ml_kem768_x25519 as hybrid } from "@noble/post-quantum/hybrid.js";
+import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
 
 export { bytesToHex, hexToBytes };
+
+// Requests carry two signatures, ML-DSA-44 (the NIST standard against quantum computers) and Ed25519. Both have to be right.
+const signer = combineSigners(32, expandSeedXof(shake256), ml_dsa44, ecSigner(ed25519));
 
 const derive = (secret, salt, info) => hkdf(sha256, secret, salt, utf8ToBytes(info), 32);
 
@@ -16,7 +21,7 @@ export const unlockMessage = (domain) =>
   `Unlock my agent mailbox on ${domain}.\n\nThis signature opens your stored email and logins. Only sign it on the page that the Valid program opened on your own computer. Never on a website.`;
 
 export const claimMessage = ({ domain, name, boxKey, authKey, issuedAt }) =>
-  `Claim ${name}@${domain}\n\nMail key: ${bytesToHex(sha256(hexToBytes(boxKey)))}\nAccess key: ${authKey}\nTime: ${issuedAt}`;
+  `Claim ${name}@${domain}\n\nMail key: ${bytesToHex(sha256(hexToBytes(boxKey)))}\nAccess key: ${bytesToHex(sha256(hexToBytes(authKey)))}\nTime: ${issuedAt}`;
 
 // 150 random bits, as 30 characters in six groups.
 const LETTERS = "abcdefghjkmnpqrstuvwxyz023456789";
@@ -38,7 +43,7 @@ export function keysFromSignature(signature, code) {
     authSecret,
     vaultSecret,
     boxKey: bytesToHex(hybrid.getPublicKey(boxSecret)),
-    authKey: bytesToHex(ed25519.getPublicKey(authSecret)),
+    authKey: bytesToHex(signer.getPublicKey(authSecret)),
   };
 }
 
@@ -77,11 +82,11 @@ const requestBytes = (method, path, time, body) =>
 const EMPTY = new Uint8Array();
 
 export const signRequest = (authSecret, method, path, time, body = EMPTY) =>
-  bytesToHex(ed25519.sign(requestBytes(method, path, time, body), authSecret));
+  bytesToHex(signer.sign(requestBytes(method, path, time, body), authSecret));
 
 export function verifyRequest(authKey, signature, method, path, time, body = EMPTY) {
   try {
-    return ed25519.verify(hexToBytes(signature), requestBytes(method, path, time, body), hexToBytes(authKey));
+    return signer.verify(hexToBytes(signature), requestBytes(method, path, time, body), hexToBytes(authKey));
   } catch {
     return false;
   }

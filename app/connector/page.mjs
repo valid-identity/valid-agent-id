@@ -9,7 +9,7 @@ import { FREE_AGENTS } from "../src/pay.mjs";
 import { DOMAIN, SERVER } from "../src/place.mjs";
 import { connectFor } from "./connect.mjs";
 import { SafeError } from "./browser.mjs";
-import { addLogin, deleteEmails, deleteLogin, downloadAttachment, isMine, listEmails, listLogins, ownAddress, readEmail } from "./client.mjs";
+import { addLogin, deleteEmails, deleteLogin, deleteNote, downloadAttachment, isMine, listEmails, listLogins, MAX_NOTE, ownAddress, readEmail, recall, remember } from "./client.mjs";
 import { createDesk, forgetMailbox, listAgents, readMailbox, saveMailbox, unfinishedPayment } from "./home.mjs";
 import { ABILITIES, cleanJob, ROLES, STEPS } from "./jobs.mjs";
 
@@ -121,6 +121,9 @@ export async function startPage({ port = 0 } = {}) {
     "POST logins/add": ({ address, username, password, twoFactorKey }, query, agent) =>
       addLogin(needed(agent), { askForLogin: async () => ({ username: text(username, "The username", 200), password: text(password, "The password"), twoFactorKey }) }, { address: text(address, "The address", 500) }),
     "POST logins/delete": ({ id }, query, agent) => deleteLogin(needed(agent), owner, text(id, "The login")),
+    "GET notes": (body, query, agent) => recall(needed(agent), { limit: Infinity }),
+    "POST notes/add": ({ text: note }, query, agent) => remember(needed(agent), text(note, "The note", MAX_NOTE), "owner"),
+    "POST notes/delete": ({ id }, query, agent) => deleteNote(needed(agent), text(id, "The note")),
     "GET activity": (body, query, agent) => createDesk(needed(agent)).activity(),
     "POST job": ({ job }, query, agent) => { const clean = jobIn(job); createDesk(needed(agent)).setJob(clean); return { job: clean }; },
     "POST pause": ({ paused }, query, agent) => { createDesk(needed(agent)).pause(paused === true); return { paused: paused === true }; },
