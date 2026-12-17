@@ -1,0 +1,478 @@
+// Copied from app by "npm run card". Change it there.
+import { toAgent } from "../src/agent.ts";
+import { drawCard, fontsReady } from "../src/drawCard.ts";
+
+const app = document.querySelector("#app");
+const led = getComputedStyle(document.documentElement).getPropertyValue("--led").trim();
+
+// The address from the terminal carries a pass for this page. It is taken out of the address bar at once.
+const pass = location.hash.slice(1) || sessionStorage.getItem("pass");
+if (pass) sessionStorage.setItem("pass", pass);
+history.replaceState(null, "", location.pathname);
+addEventListener("hashchange", () => location.reload()); // A new pass, opened in a tab that was still here.
+
+let current = sessionStorage.getItem("agent") ?? ""; // The address of the agent on screen.
+const look = (address) => { current = address; sessionStorage.setItem("agent", address); };
+const shown = (name) => name[0].toUpperCase() + name.slice(1);
+
+async function api(path, body) {
+  const response = await fetch(`/api/${path}`, { method: body ? "POST" : "GET", headers: { "x-valid": pass ?? "", "x-agent": current, ...(body && { "content-type": "application/json" }) }, body: body && JSON.stringify(body) }).catch(() => null);
+  if (!response) throw new Error("This page lost its connection. Run “valid open” again in the terminal.");
+  if (response.status === 403) throw new Error("This page has expired. Run “valid open” again in the terminal.");
+  if (response.headers.get("content-type") === "application/octet-stream") return response.blob();
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error ?? "That did not work. Try again");
+  return result;
+}
+
+// Everything is put on the page as text, never as HTML: emails are written by strangers.
+function el(tag, props = {}, ...children) {
+  const [name, ...classes] = tag.split(".");
+  const node = document.createElement(name);
+  if (classes.length) node.className = classes.join(" ");
+  for (const [key, value] of Object.entries(props)) {
+    if (value === undefined || value === false) continue;
+    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (key in node && key !== "list" && key !== "role") node[key] = value;
+    else node.setAttribute(key, value);
+  }
+  node.append(...children.flat().filter((c) => c !== undefined && c !== null && c !== false));
+  return node;
+}
+const brand = () => el("p.brand", {}, el("img", { src: "/logos/valid.png", alt: "", width: 34, height: 34 }), "Valid");
+
+// A button that cannot be pressed twice and says what went wrong next to it.
+function button(label, task, kind = "btn", full) {
+  const problem = el("span.problem", { role: "alert" });
+  const node = el(`button.${kind}`, { type: "button", "aria-label": full, onclick: async () => {
+    node.disabled = true; problem.textContent = "";
+    try { await task(); } catch (error) { problem.textContent = error.message; } finally { node.disabled = false; }
+  } }, label);
+  return [node, problem];
+}
+
+const day = new Intl.DateTimeFormat("en-US", { weekday: "long", day: "numeric", month: "long" });
+const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
+const when = (time) => (new Date(time).toDateString() === new Date().toDateString() ? clock.format(new Date(time)) : new Intl.DateTimeFormat("en-US", { day: "numeric", month: "short" }).format(new Date(time)));
+
+// ---------- A new agent, one step at a time: wallet, name, access, recovery code
+
+const wallets = new Map();
+addEventListener("eip6963:announceProvider", ({ detail }) => { wallets.set(detail.info.uuid, detail); document.dispatchEvent(new Event("wallets")); });
+
+const CUSTOM = "Custom role";
+const titleOf = (all, role) => (typeof role === "string" ? all.roles.find(({ id }) => id === role)?.title : role?.title) ?? "Read only";
+const canOf = (all, role) => (typeof role === "string" ? all.roles.find(({ id }) => id === role)?.can : role?.can) ?? [];
+
+// The ready-made roles, and under them a switch for each thing an agent can do. Changing a switch makes it a custom role.
+function rolePicker(all, role, onchange) {
+  const node = el("div.roles");
+  function draw(focus) {
+    const can = canOf(all, role);
+    const custom = typeof role !== "string";
+    const choose = (next, back) => { role = next; draw(back); onchange(role); };
+    const needs = (id) => all.abilities.find((a) => a.id === id).needs;
+    const set = (id, on) => {
+      const now = on ? [...can, id, needs(id)] : can.filter((c) => c !== id && needs(c) !== id);
+      choose({ title: custom ? role.title : CUSTOM, can: all.abilities.map((a) => a.id).filter((a) => now.includes(a)) }, `can-${id}`);
+    };
+    const name = el("input", { id: "role", maxLength: 24, autocomplete: "off", value: custom ? role.title : "", onchange: () => { role = { ...role, title: name.value.trim() || CUSTOM }; onchange(role); } });
+    const pick = ({ id, title, about }) => el("label", {},
+      el("input", { type: "radio", name: "role", id: `role-${id}`, checked: custom ? id === "custom" : id === role, onchange: () => choose(id === "custom" ? { title: CUSTOM, can } : id, `role-${id}`) }), el("b", {}, title), el("span", {}, about));
+    node.replaceChildren(...[
+      el("fieldset.jobs", {}, el("legend", {}, "Role"), all.roles.map(pick), pick({ id: "custom", title: "Custom", about: "You name the role and pick what is allowed." })),
+      custom && el("label", { htmlFor: "role" }, "Role name"), custom && name,
+      el("fieldset.jobs.can", {}, el("legend", {}, "Access"),
+        el("label", {}, el("input", { type: "checkbox", checked: true, disabled: true }), el("b", {}, "Read email and websites"), el("span", {}, "Always on. You approve every sign-in.")),
+        all.abilities.map(({ id, title, about }) => el("label", {},
+          el("input", { type: "checkbox", id: `can-${id}`, checked: can.includes(id), onchange: ({ target }) => set(id, target.checked) }), el("b", {}, title), el("span", {}, about)))),
+    ].filter(Boolean));
+    if (focus) node.querySelector(`#${focus}`).focus();
+  }
+  draw();
+  return node;
+}
+
+// Sends USDG from the owner's wallet. The wallet shows the amount and the receiver, and the owner confirms there.
+async function payFrom(provider, wallet, { price, to, token, chain }) {
+  const chainId = `0x${chain.toString(16)}`;
+  try {
+    await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
+  } catch (error) {
+    if (error?.code === 4001) throw error;
+    await provider.request({ method: "wallet_addEthereumChain", params: [{ chainId, chainName: "Robinhood Chain", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: ["https://rpc.mainnet.chain.robinhood.com"], blockExplorerUrls: ["https://robinhoodchain.blockscout.com"] }] });
+  }
+  const word = (hex) => hex.padStart(64, "0");
+  const data = `0xa9059cbb${word(to.slice(2).toLowerCase())}${word(Math.round(Number(price) * 1e6).toString(16))}`;
+  return provider.request({ method: "eth_sendTransaction", params: [{ from: wallet, to: token, data }] });
+}
+
+// Wallet errors can be anything, so only what the owner can act on is shown.
+async function askWallet(provider, method, params) {
+  try { return await provider.request({ method, params }); } catch (error) { throw new Error(error?.code === 4001 ? "You canceled it in the wallet" : "The wallet did not answer. Open it and try again"); }
+}
+// Sends the payment and waits until the chain has it and the server counted it.
+async function pay(provider, wallet, terms, say) {
+  say(`Confirm ${terms.price} USDG in your wallet.`);
+  const tx = await payFrom(provider, wallet, terms).catch((error) => { throw new Error(error?.code === 4001 ? "You canceled the payment. Nothing was paid" : "The wallet could not send the payment. Check that it has enough USDG, and a little ETH for the network fee"); });
+  say("Waiting for Robinhood Chain to confirm your payment.");
+  for (let body = { tx }, tries = 0; tries < 30; body = {}, tries += 1) {
+    if ((await api("setup/paid", body)).paid) return;
+    await new Promise((next) => setTimeout(next, 2_000));
+  }
+  throw new Error("The payment is not confirmed yet. It is not lost: wait a minute, then press the button again");
+}
+// One button per wallet in this browser. Calls "task" with the chosen one.
+function walletButtons(label, task, node = el("div.wallets")) {
+  const draw = () => {
+    const found = [...wallets.values()];
+    if (!found.length && window.ethereum) found.push({ info: { name: "your wallet" }, provider: window.ethereum });
+    node.replaceChildren(...(found.length ? found.map(({ info, provider }) => {
+      const [button1, problem] = button(`${label} with ${info.name}`, () => task(provider));
+      if (/^data:image\//.test(info.icon ?? "")) button1.prepend(el("img", { src: info.icon, alt: "", width: 22, height: 22 }));
+      return el("div", {}, button1, problem);
+    }) : [el("p", {}, "No wallet found in this browser. Open this page in the browser that has your wallet, for example MetaMask.")]));
+  };
+  document.addEventListener("wallets", draw);
+  dispatchEvent(new Event("eip6963:requestProvider"));
+  draw();
+  return node;
+}
+
+// The title of a step, with the steps before and after it.
+let names = [];
+const step = (now, title) => [el("ol.steps", { "aria-label": "Steps" }, names.map((name, i) => el(i < now ? "li.done" : "li", { "aria-current": i === now && "step" }, name))), el("h1", { tabIndex: -1 }, title)];
+
+function setup(all) {
+  if (all.setup) return location.assign(all.setup); // On the website, the setup is a page of its own.
+  const { domain, unlock, free, agents } = all;
+  let role = all.roles[0].id;
+  let owner; // The wallet, once it has signed.
+  const canvas = el("canvas", { role: "img", "aria-label": "The card of your agent" });
+  const note = el("p.status", { role: "status" });
+  const view = el("div.view");
+  const input = el("input", { id: "name", maxLength: 30, autocomplete: "off", spellcheck: false, placeholder: "nova", oninput: draw });
+  const code = el("input", { id: "code", autocomplete: "off", spellcheck: false, placeholder: "xxxxx-xxxxx-xxxxx-xxxxx-xxxxx-xxxxx" });
+  const slug = () => input.value.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
+  const go = (...children) => { note.textContent = ""; view.replaceChildren(...children.flat()); view.querySelector("h1").focus(); scrollTo(0, 0); };
+
+  function draw() {
+    drawCard(canvas, { ...toAgent((input.value.trim() || "Nova").slice(0, 14)), email: `${slug() || "nova"}@${domain}`, job: titleOf(all, role) }, led, "not issued yet", "");
+  }
+
+  // 1. The wallet makes the keys and owns everything that follows. The same message twice shows that it always signs alike.
+  async function signIn(provider) {
+    note.textContent = "Choose the wallet that will own your agent.";
+    const [wallet] = await askWallet(provider, "eth_requestAccounts");
+    const sign = (message) => askWallet(provider, "personal_sign", [`0x${[...new TextEncoder().encode(message)].map((b) => b.toString(16).padStart(2, "0")).join("")}`, wallet]);
+    note.textContent = "Sign the message in your wallet. This makes the keys that open your agent's email.";
+    const signature = await sign(unlock);
+    note.textContent = "Sign the same message once more. This checks that you can always get back in.";
+    if ((await sign(unlock)) !== signature) throw new Error("This wallet signs the same message differently each time, so you could lose access later. Use another wallet");
+    owner = { provider, wallet, sign, signature };
+    naming();
+  }
+
+  // 2. The name, or a name that this wallet already has.
+  function naming() {
+    const named = () => { if (slug().length < 3) { input.focus(); throw new Error("The name needs at least 3 letters or numbers"); } };
+    const next = button("Continue", async () => { named(); access(); });
+    input.onkeydown = ({ key }) => { if (key === "Enter") next[0].click(); };
+    go(step(1, "Name your agent."), el("p.lead", {}, "The name goes on your agent's card and in the email address."),
+      el("label", { htmlFor: "name" }, "Agent name"), el("div.named", {}, input, el("span", {}, `@${domain}`)), el("div", {}, next),
+      el("details", {}, el("summary", {}, "Bring back an agent you already have"),
+        el("p.small", {}, "Type the agent's name above and enter the recovery code you saved."), el("label", { htmlFor: "code" }, "Recovery code"), code,
+        button("Bring back", async () => {
+          named();
+          if (!code.value.trim()) { code.focus(); throw new Error("Enter the recovery code"); }
+          access(code.value.trim());
+        })));
+    input.focus();
+  }
+
+  // 3. What the agent may do. Then one signature claims the address, or the recovery code opens the one that exists.
+  function access(recovery) {
+    const name = slug();
+    const asking = el("div.pay", { hidden: true });
+    const askToPay = (price) => new Promise((done) => {
+      const answer = (yes) => { asking.hidden = true; buttons.hidden = false; done(yes); };
+      note.textContent = "";
+      asking.replaceChildren(el("p", {}, `This wallet already has ${free} free agents. One more costs ${price} USDG on Robinhood Chain, paid once. A payment can't be undone.`),
+        el("div.files", {}, el("button.btn", { type: "button", onclick: () => answer(true) }, `Pay ${price} USDG`), el("button.line", { type: "button", onclick: () => answer(false) }, "Cancel")));
+      asking.hidden = false; buttons.hidden = true;
+      asking.querySelector("button").focus();
+    });
+    async function claim() {
+      const { claim: message } = await api("setup/keys", { name, wallet: owner.wallet, signature: owner.signature, job: role });
+      note.textContent = `Sign once more to claim ${name}@${domain} for your wallet.`;
+      const signature = await owner.sign(message);
+      let result = await api("setup/claim", { signature });
+      if (result.pay) {
+        if (!(await askToPay(result.pay.price))) return;
+        await pay(owner.provider, owner.wallet, result.pay, (text) => { note.textContent = text; });
+        result = await api("setup/claim", { signature });
+      }
+      look(result.address);
+      await showCode(shown(name));
+    }
+    const restore = async () => { look((await api("setup/keys", { name, wallet: owner.wallet, signature: owner.signature, code: recovery, job: role })).address); await begin(); };
+    const buttons = el("div.files.next", {}, button(`${recovery ? "Bring back" : "Create"} ${shown(name)}`, () => (recovery ? restore() : claim()).finally(() => { note.textContent = ""; })), el("button.line", { type: "button", onclick: naming }, "Back"));
+    go(step(2, `Choose what ${shown(name)} can do.`), el("p.lead", {}, "Pick a role, or set the access yourself. You can change it anytime."),
+      rolePicker(all, role, (next) => { role = next; draw(); }), buttons, asking, note);
+  }
+
+  app.replaceChildren(el("main.setup", {}, el("div.card", {}, canvas), el("div", {}, brand(),
+    agents.length > 0 && el("button.line.back", { type: "button", onclick: () => begin() }, "Back to your agents"), view)));
+  go(step(0, "Sign in with your wallet."), el("p.lead", {}, `Your wallet owns your agents. Signing in is free and moves no money. Your first ${free} agents are free.`),
+    walletButtons("Continue", (provider) => signIn(provider).finally(() => { note.textContent = ""; })), note);
+  draw();
+}
+
+// 4. Right after the address is claimed. The code is also in the Keychain, so closing this page loses nothing.
+async function showCode(name) {
+  const { code } = await api("code");
+  const last = code.split("-").at(-1);
+  const typed = el("input", { id: "typed", autocomplete: "off", spellcheck: false });
+  app.replaceChildren(el("main.code", {}, brand(),
+    step(3, "Save your recovery code."),
+    el("p.lead", {}, `On a new computer, you need this code and your wallet to get ${name} back. Without the code, the email and logins stay locked for good. We can't open them either.`),
+    ...codeBox(code, name),
+    el("label", { htmlFor: "typed" }, "Saved it? Type the last 5 characters of the code"), typed,
+    button("Continue", async () => {
+      if (typed.value.trim().toLowerCase() !== last) { typed.focus(); throw new Error("That is not the end of the code above"); }
+      await begin();
+    })));
+  app.querySelector("h1").focus(); scrollTo(0, 0);
+}
+const codeBox = (code, name) => [el("p.secret", {}, code), el("div.files", {},
+  button("Copy", () => navigator.clipboard.writeText(code), "line"),
+  button("Save as a file", async () => {
+    const link = el("a", { href: URL.createObjectURL(new Blob([`Valid recovery code for ${name}\n\n${code}\n\nYou need this code and your wallet. Keep it private.\n`])), download: `valid-recovery-code-${name}.txt` });
+    link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+  }, "line"))];
+
+// ---------- The desk
+
+const SAID = {
+  list_emails: ["Looked through the inbox", "Searched the inbox for"], read_email: ["Read an email", "Read"], read_attachment: ["Opened a file", "Opened the file"],
+  reply_email: ["Replied", "Replied to"], delete_emails: ["Deleted emails", "Deleted emails:"], list_logins: ["Looked at the saved logins", ""],
+  add_login: ["Saved a login", "Saved the login"], sign_in: ["Signed in", "Signed in to"], sign_up: ["Started a new account", "Started a new account on"], delete_login: ["Deleted a login", "Deleted the login"],
+  fill_password: ["Filled in a new password", "Filled in a new password on"], open_email_link: ["Opened a link from an email", "Opened a link from an email:"],
+  read_page: ["Read a page", "Read"], click: ["Pressed something", "Pressed something, now on"], fill: ["Filled in a form", "Filled in a form on"], go_back: ["Went back", "Went back to"], close_site: ["Closed the site", ""],
+};
+const TRIED = {
+  list_emails: "look through the inbox", read_email: "read an email", read_attachment: "open a file", reply_email: "reply to an email", delete_emails: "delete emails", list_logins: "see the saved logins", add_login: "save a login", sign_in: "sign in", sign_up: "open an account",
+  delete_login: "delete a login", fill_password: "fill in a password", open_email_link: "open a link from an email", read_page: "read a page", click: "press something", fill: "fill in a form", go_back: "go back", close_site: "close the site",
+};
+
+function desk(state, all) {
+  const name = shown(state.name);
+  const title = () => titleOf(all, state.job);
+  const canvas = el("canvas", { role: "img", "aria-label": `The card of ${name}, ${state.address}` });
+  const says = el("p.says", { role: "status" });
+  const stop = el("div.stop");
+  const panel = el("div.panel", { id: "panel", role: "tabpanel", tabIndex: -1 });
+  let logins = 0;
+  let timer;
+
+  function drawState() {
+    drawCard(canvas, { ...toAgent(name.slice(0, 14)), email: state.address, job: title() }, state.paused ? "#8d9bb5" : led, `${logins} ${logins === 1 ? "login" : "logins"}   owner: you`, state.paused ? "stopped" : "", state.paused);
+    says.textContent = state.paused ? `${name} is stopped, and can't read email, sign in or send anything.` : canOf(all, state.job).length ? `${name} is working, and asks you before signing in, sending or changing anything.` : `${name} is working, read only, and asks you before signing in.`;
+    others.querySelector("[aria-current] span").textContent = state.paused ? "Stopped" : title();
+    stop.replaceChildren(...button(state.paused ? `Let ${name} work again` : `Stop ${name}`, async () => { state.paused = (await api("pause", { paused: !state.paused })).paused; drawState(); }));
+  }
+
+  // ----- Email
+  async function emails(sheet, query = {}) {
+    const rows = el("ul.rows");
+    const more = el("div.more");
+    const said = el("p.empty", { role: "status" });
+    const search = el("input", { type: "search", id: "search", value: query.search ?? "", placeholder: "Sender, subject or text" });
+    async function load(before) {
+      const result = await api(`emails?${new URLSearchParams({ ...(query.search && { search: query.search }), ...(query.sent && { sent: "1" }), ...(before && { before }) })}`);
+      rows.append(...result.emails.map((mail) => row(mail)));
+      said.textContent = rows.children.length ? result.note ?? "" : query.search ? "Nothing found." : query.sent ? `${name} has not replied to anyone yet.` : `No email yet. Send one to ${state.address}.`;
+      more.replaceChildren(...(result.before ? button("Show older email", () => load(result.before), "line") : []));
+    }
+    function row(mail) {
+      const body = el("div.mail", { hidden: true });
+      const head = el("button.row", { type: "button", "aria-expanded": "false", onclick: async () => {
+        const open = body.hidden;
+        body.hidden = !open; head.setAttribute("aria-expanded", String(open));
+        if (open && !body.children.length) {
+          body.replaceChildren(el("p", {}, "Opening."));
+          await api(`email?id=${mail.id}`).then((full) => body.replaceChildren(...letter(full)), (error) => body.replaceChildren(el("p.problem", {}, error.message), remove()));
+        }
+      } }, el("span.who", {}, mail.from?.replace(/^"([^"]*)"/, "$1") ?? `To ${mail.to}`), el("span.what", {}, mail.subject || "No subject"), el("time", { dateTime: mail.receivedAt }, when(mail.receivedAt)));
+      const remove = () => el("div", {}, button("Delete for good", async () => { await api("email/delete", { id: mail.id }); item.remove(); }, "line.danger"));
+      const letter = (full) => [
+        el("p.from", {}, `${full.from} to ${full.to.join(", ")}`),
+        el("pre", {}, full.text || "This email has no text."),
+        full.nextStart && el("p.from", {}, `This is the start of a long email. ${full.characters - full.nextStart} more characters are not shown here.`),
+        full.attachments.length > 0 && el("ul.files", {}, full.attachments.map((a) => el("li", {}, button(`Save ${a.filename}`, async () => {
+          const link = el("a", { href: URL.createObjectURL(await api(`attachment?id=${mail.id}&number=${a.number}`)), download: a.filename });
+          link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+        }, "line")))),
+        remove(),
+      ].filter(Boolean);
+      const item = el("li", {}, head, body);
+      return item;
+    }
+    sheet.replaceChildren(
+      el("div.bar", {},
+        el("form", { role: "search", onsubmit: (event) => { event.preventDefault(); show(emails, { ...query, search: search.value.trim() }); } }, el("label", { htmlFor: "search" }, "Search"), search, el("button.line", {}, "Search")),
+        el("div.switch", {}, [["Received", false], ["Replies", true]].map(([label, sent]) => el("button", { type: "button", "aria-pressed": String(Boolean(query.sent) === sent), onclick: () => show(emails, { sent }) }, label)))),
+      rows, said, more);
+    await load();
+  }
+
+  // ----- Logins
+  async function accounts(sheet) {
+    const list = await api("logins");
+    logins = list.length; drawState();
+    const field = (id, label, type = "text", extra = {}) => [el("label", { htmlFor: id }, label), el("input", { id, name: id, type, autocomplete: "off", required: true, ...extra })];
+    const form = el("form.add", { onsubmit: (event) => event.preventDefault() },
+      field("address", "Address of the sign-in page", "text", { placeholder: "https://" }), field("username", "Username or email"), field("password", "Password", "password"), field("twoFactorKey", "2FA setup key, if the site has one", "password", { required: false }),
+      button("Save login", async () => { if (!form.reportValidity()) return; await api("logins/add", Object.fromEntries(new FormData(form))); await show(accounts); }));
+    sheet.replaceChildren(
+      el("ul.rows", {}, list.map((login) => el("li.login", {}, el("span.who", {}, login.site), el("span.what", {}, login.username), el("span", {}, login.has2fa ? "with 2FA" : ""),
+        el("div", {}, button("Delete", async () => {
+          if (!confirm(`Delete the login ${login.username} for ${login.site}? If the password is only saved here, you can lose the account.`)) return;
+          await api("logins/delete", { id: login.id }); await show(accounts);
+        }, "line.danger"))))),
+      list.length ? "" : el("p.empty", {}, `${name} has no logins yet. Add one, or ask ${name} to open an account.`),
+      el("details", { open: !list.length }, el("summary", {}, "Add a login"), el("p", {}, `The login is locked on this computer before it is stored. ${name} can use it after you allow it, and never sees the password.`), form));
+  }
+
+  // ----- Activity
+  async function activity(sheet) {
+    const draw = async () => {
+      const list = await api("activity");
+      const days = Map.groupBy(list, ({ time }) => day.format(new Date(time)));
+      sheet.replaceChildren(...(list.length ? [...days].map(([name, entries]) => el("section", {}, el("h2", {}, name), el("ul.rows.log", {}, entries.map(({ time, tool, ok, about }) => el(ok ? "li" : "li.no", {},
+        el("time", { dateTime: new Date(time).toISOString() }, clock.format(new Date(time))),
+        el("span", {}, ok ? (about ? `${SAID[tool]?.[1] ?? tool} ${about}` : SAID[tool]?.[0] ?? tool) : `Tried to ${TRIED[tool] ?? tool}. ${about}`)))))) : [el("p.empty", {}, `${name} has not done anything yet.`)]));
+    };
+    await draw();
+    timer = setInterval(() => { if (!document.hidden) draw().catch(() => {}); }, 4_000);
+  }
+
+  // ----- An address on the owner's domain
+  const date = new Intl.DateTimeFormat("en-US", { day: "numeric", month: "long", year: "numeric" });
+  const copy = (text, what) => button("Copy", () => navigator.clipboard.writeText(text), "line", `Copy ${what}`);
+  const mark = (good, yes, no) => el(good ? "b.good" : "b.open", {}, good ? yes : no);
+
+  async function ownDomain(sheet, checked) {
+    const own = checked ?? (await api("address"));
+    if (!own.address) {
+      const input = el("input", { id: "own", autocomplete: "off", spellcheck: false, placeholder: "admin@yourdomain.com" });
+      const form = el("form.add.own", { onsubmit: (event) => event.preventDefault() },
+        el("label", { htmlFor: "own" }, `The address ${name} should have`), input,
+        button("Set it up", async () => show(ownDomain, await api("address/set", { address: input.value.trim() }))));
+      return sheet.replaceChildren(
+        el("h2", {}, "Use your own domain"),
+        el("p.text", {}, `${name} can get email at your own address, such as admin@yourdomain.com. Receiving is free. ${own.offered ? `Replying from it costs ${own.price} USDG a year per domain, for all your agents on it.` : `${name} replies from ${state.address}.`}`),
+        form,
+        el("p.text", {}, `No domain? You don't need one. ${state.address} already works.`),
+        el("p.text.buy", {}, el("img", { src: "/logos/cloudflare.svg", alt: "", width: 24, height: 24 }), el("a", { href: "https://domains.cloudflare.com/", target: "_blank", rel: "noopener noreferrer" }, "Buy a domain at Cloudflare")));
+    }
+    const say = el("p", { role: "status" });
+    const paid = own.paidUntil > Date.now();
+    const years = () => walletButtons(`Pay ${own.price} USDG`, async (provider) => {
+      try {
+        let result = await api("address/pay", {});
+        if (result.pay) {
+          const [wallet] = await askWallet(provider, "eth_requestAccounts");
+          if (wallet.toLowerCase() !== result.pay.from) throw new Error(`Use the wallet that owns ${name}: ${result.pay.from.slice(0, 6)}…${result.pay.from.slice(-4)}`);
+          await pay(provider, wallet, result.pay, (text) => { say.textContent = text; });
+          result = await api("address/pay", {});
+        }
+        await show(ownDomain, result);
+      } finally { say.textContent = ""; }
+    });
+    const missing = checked?.found && [!checked.found.proof && "the TXT record", !checked.found.signing && "the CNAME records"].filter(Boolean);
+    sheet.replaceChildren(
+      el("h2", {}, own.address),
+      el("section.step", {}, el("h3", {}, "Receive ", mark(own.arrived, "Works", "Waiting for the first email")),
+        el("p.text", {}, `Where you manage email for ${own.domain}, forward ${own.address} to:`),
+        el("div.record", {}, el("code", {}, state.address), copy(state.address, "the address")),
+        el("p.text", {}, `Cloudflare does this for free. Cloudflare first sends a link to confirm, which shows up in the Email tab here. If ${own.domain} already has email somewhere else, set up the forwarding there instead. Cloudflare would take over all of that email.`)),
+      !own.offered ? el("p.text", {}, `${name} replies to these emails from ${state.address}.`)
+        : !own.records.length ? el("section.step", {}, el("h3", {}, "Reply from this address"), el("div", {}, button("Set it up", async () => show(ownDomain, await api("address/set", { address: own.address })))))
+        : el("section.step", {}, el("h3", {}, "Reply from this address ", mark(own.canReply, `Until ${date.format(new Date(own.paidUntil))}`, own.proven ? "Not paid yet" : "Records not found yet")),
+        el("p.text", {}, `Add these records where you manage ${own.domain}. They show that the domain is yours and let us sign email from it.`),
+        el("ul.records", {}, own.records.map(({ type, name: host, value }) => el("li", {}, el("b", {}, type), el("div", {}, el("div.record", {}, el("code", {}, host), copy(host, `the name of ${host}`)), el("div.record", {}, el("code", {}, value), copy(value, `the value of ${host}`)))))),
+        missing?.length > 0 && el("p.problem", { role: "alert" }, `Not found yet: ${missing.join(" and ")}. New records can take an hour, sometimes up to three days.`),
+        el("div", {}, button(own.proven ? "Check the records again" : "Check the records", async () => show(ownDomain, await api("address/check", {})), "line")),
+        own.canPay && el("p.text", {}, paid ? "This year ends soon. You can pay for one more." : `One year costs ${own.price} USDG on Robinhood Chain, for all your agents on ${own.domain}. A payment cannot be undone.`),
+        own.canPay && years(), say),
+      el("div", {}, button("Stop using this address", async () => { await api("address/remove", {}); await show(ownDomain); }, "line.danger")));
+  }
+
+  // ----- Connect an AI app. The owner pastes one message, and the AI does the rest.
+  async function connect(sheet) {
+    const status = el("p", { role: "status" });
+    const draw = () => status.replaceChildren(state.connectedAt ? el("b.good", {}, `${name} is connected. Last started ${when(state.connectedAt)}.`) : el("b.open", {}, `Not connected yet. This changes as soon as ${name} starts in your AI app.`));
+    sheet.replaceChildren(
+      el("h2", {}, `Connect ${name} to your AI app`),
+      el("p.text", {}, "Copy this message and paste it into Claude Code, Codex, Cursor or another AI app that can add MCP servers. The AI does the rest."),
+      el("pre.paste", {}, state.connect.message),
+      el("div", {}, button("Copy the message", () => navigator.clipboard.writeText(state.connect.message))), status,
+      el("details", {}, el("summary", {}, "Set it up by hand"),
+        el("p.text", {}, "Paste this into the app's MCP settings, then restart the app. In the Claude app, open Settings, Developer, Edit Config."),
+        el("pre.paste", {}, state.connect.settings), button("Copy the settings", () => navigator.clipboard.writeText(state.connect.settings), "line")));
+    draw();
+    timer = setInterval(async () => {
+      const now = !document.hidden && (await api("state").catch(() => null))?.agents.find(({ address }) => address === state.address);
+      if (now && now.connectedAt !== state.connectedAt) { state.connectedAt = now.connectedAt; draw(); }
+    }, 2_000);
+  }
+
+  const tabs = [["Connect", connect], ["Email", emails], ["Logins", accounts], ["Activity", activity], ["Domain", ownDomain]];
+  const bar = el("div.tabs", { role: "tablist", "aria-label": "What to see" }, tabs.map(([label, view]) => el("button", { type: "button", role: "tab", "aria-controls": "panel", onclick: () => show(view) }, label)));
+  async function show(view, query) {
+    clearInterval(timer);
+    [...bar.children].forEach((tab, i) => tab.setAttribute("aria-selected", String(tabs[i][1] === view)));
+    const sheet = el("div"); // A slow view fills its own sheet, so it can never cover the one that was opened after it.
+    panel.replaceChildren(sheet);
+    await view(sheet, query).catch((error) => sheet.replaceChildren(el("p.problem", { role: "alert" }, error.message)));
+  }
+
+  const others = el("ul.agents", {}, all.agents.map((agent) => el("li", {}, el("button", { type: "button", "aria-current": agent.address === state.address && "true", onclick: () => { look(agent.address); begin(); } },
+    el("b", {}, shown(agent.name)), el("span", {}, agent.paused ? "Stopped" : titleOf(all, agent.job))))),
+    el("li", {}, el("button", { type: "button", onclick: () => setup(all) }, el("b", {}, "Add an agent"))));
+  const saved = el("p", { role: "status" });
+  const work = el("details", {}, el("summary", {}, "Change role and access"), rolePicker(all, state.job, async (job) => {
+    try {
+      state.job = (await api("job", { job })).job;
+      all.agents.find(({ address }) => address === state.address).job = state.job;
+      drawState();
+      saved.textContent = `Saved. ${name} is now ${title()}. Anything you turned off stops right away. Anything new starts in your next chat.`;
+    } catch (error) { saved.textContent = error.message; }
+  }), saved);
+
+  const recovery = el("details", { ontoggle: async () => {
+    if (!recovery.open || recovery.children.length > 1) return;
+    await api("code").then(({ code }) => recovery.append(el("p", {}, "With your wallet, this opens everything on a new computer. Keep it private."), ...codeBox(code, state.name)), (error) => recovery.append(el("p.problem", {}, error.message)));
+  } }, el("summary", {}, "Show recovery code"));
+  const typed = el("input", { id: "gone", autocomplete: "off", placeholder: state.address });
+  app.replaceChildren(el("div.desk", {},
+    el("aside", {}, brand(), others, el("div.card", {}, canvas), says, stop, work,
+      recovery,
+      el("details", {}, el("summary", {}, "Remove from this computer"), el("p", {}, "The email and logins stay stored and locked. Your wallet and the recovery code bring them back. Save the code first."),
+        el("label", { htmlFor: "gone" }, "Type the address to remove it"), typed, button("Remove", async () => { await api("forget", { address: typed.value.trim() }); look(""); await begin(); }, "line"))),
+    el("main", {}, el("h1.hide", {}, `${name}, ${state.address}`), bar, panel)));
+  drawState(); show(state.connectedAt ? emails : connect);
+  api("logins").then((list) => { logins = list.length; drawState(); }, () => {});
+}
+
+async function begin() {
+  const state = await api("state");
+  names = state.steps;
+  const agent = state.agents.find(({ address }) => address === current) ?? state.agents[0];
+  if (!agent) return setup(state);
+  look(agent.address);
+  desk(agent, state);
+}
+
+fontsReady().then(begin).catch((error) => app.replaceChildren(el("p.lost", { role: "alert" }, error.message)));

@@ -1,0 +1,400 @@
+// The real Worker on an empty database in memory. Most of these are attacks that worked once.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { claimMessage, hexToBytes, keysFromSignature, newRecoveryCode, open, signRequest } from "../src/crypto.mjs";
+import { allowedName } from "../src/names.mjs";
+import { payerIn, USDG } from "../src/pay.mjs";
+import { provenSender } from "../src/sender.mjs";
+import worker from "../src/worker.mjs";
+
+const bytes = (text) => new TextEncoder().encode(text);
+
+function world(vars = {}) {
+  const db = new DatabaseSync(":memory:");
+  db.exec(readFileSync(new URL("../schema.sql", import.meta.url), "utf8"));
+  const prepare = (sql, args = []) => ({
+    bind: (...next) => prepare(sql, next),
+    run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
+    first: async () => db.prepare(sql).get(...args) ?? null,
+    all: async () => ({ results: db.prepare(sql).all(...args) }),
+  });
+  const files = new Map();
+  const sent = [];
+  const env = {
+    MAIL_DOMAIN: "mail.test", SERVER_SECRET: "test", DAILY_REPLIES_TOTAL: 90, CLAIMS_PER_DAY: 1000, DB: { prepare },
+    MAIL: { put: async (k, v) => files.set(k, v), get: async (k) => (files.has(k) ? { body: files.get(k) } : null), delete: async (k) => files.delete(k) },
+    EMAIL: { send: async (mail) => sent.push(mail) }, ...vars,
+  };
+  const request = (path, options) => worker.fetch(new Request(`http://x${path}`, options), env);
+
+  async function claim(name, { ip = "203.0.113.5", old = false, account = privateKeyToAccount(generatePrivateKey()) } = {}) {
+    const keys = keysFromSignature(await account.signMessage({ message: "x" }), newRecoveryCode());
+    const body = { name, boxKey: keys.boxKey, authKey: keys.authKey, issuedAt: Date.now() };
+    const signature = await account.signMessage({ message: claimMessage({ domain: env.MAIL_DOMAIN, ...body }) });
+    const text = JSON.stringify({ ...body, wallet: account.address, signature });
+    const response = await request("/claim", { method: "POST", body: text, headers: { "cf-connecting-ip": ip, "content-length": String(text.length) } });
+    const { status } = response;
+    const answer = await response.json();
+    if (old) db.prepare("UPDATE mailboxes SET created_at = 0 WHERE name = ?").run(name);
+    const call = async (method, path, value) => {
+      const part = value && bytes(JSON.stringify(value));
+      const time = Date.now();
+      return request(path, { method, body: part, headers: { "x-mailbox": name, "x-time": String(time), "x-signature": signRequest(keys.authSecret, method, path, time, part), ...(part && { "content-length": String(part.length) }) } });
+    };
+    const inbox = async () => (await (await call("GET", "/messages")).json()).messages.map((row) => ({ id: row.id, ...JSON.parse(new TextDecoder().decode(open(hexToBytes(row.preview), keys.boxSecret, `${row.id}/preview`))) }));
+    const reply = async (mail, change = {}) => (await call("PUT", `/replies/${crypto.randomUUID()}`, { email: mail.id, ...mail.reply, subject: "s", text: "t", ...change })).status;
+    return { status, answer, name, call, inbox, reply };
+  }
+  async function receive(to, headers, { dmarc = "pass", from = "me@evil.example", forwardedBy } = {}) {
+    const lines = [...(dmarc ? [["Authentication-Results", `mx.cloudflare.net; spf=pass; dmarc=${dmarc}`]] : []), ...Object.entries({ From: from, Subject: "Hi", ...headers })];
+    const raw = bytes(`${lines.map(([k, v]) => `${k}: ${v}`).join("\r\n")}\r\n\r\nx`);
+    let refused = null;
+    await worker.email({ to: `${to}@${env.MAIL_DOMAIN}`, from: forwardedBy ?? from, headers: new Headers(lines), raw, rawSize: raw.length, setReject: (why) => { refused = why; } }, env);
+    return refused;
+  }
+  return { env, db, sent, claim, receive, request };
+}
+
+test("a reply only goes to the proven sender, never to a Reply-To", async () => {
+  const { claim, receive, sent } = world();
+  const nova = await claim("nova", { old: true });
+  await receive("nova", { "Reply-To": "victim@bank.example" });
+  const [mail] = await nova.inbox();
+  assert.equal(mail.reply.to, "me@evil.example");
+  assert.equal(await nova.reply(mail), 201);
+  assert.equal(await nova.reply(mail, { to: "victim@bank.example" }), 403);
+  assert.equal(await nova.reply(mail, { email: crypto.randomUUID() }), 403);
+  assert.equal(await nova.reply(mail, { until: mail.reply.until + 1 }), 403);
+  assert.equal(await (await claim("other")).reply(mail), 403);
+  assert.deepEqual(sent.map((m) => m.to), ["me@evil.example"]);
+});
+
+test("only the check that Cloudflare put on top proves a sender", () => {
+  const from = (...lines) => provenSender(bytes(`${lines.join("\r\n")}\r\n\r\nFrom: body@evil.example`));
+  const good = "Authentication-Results: mx.cloudflare.net; spf=pass; dkim=pass; dmarc=pass";
+  assert.equal(from(good, 'From: "Bank, Inc" <a@bank.example>'), "a@bank.example");
+  assert.equal(from("Authentication-Results: mx.cloudflare.net;\r\n spf=pass;\r\n dmarc=pass header.from=bank.example", "From: a@bank.example"), "a@bank.example");
+  for (const lines of [
+    ["From: a@bank.example"],
+    ["Authentication-Results: mx.cloudflare.net; dmarc=fail", good, "From: a@bank.example"],
+    ["Authentication-Results: mx.evil.example; dmarc=pass", good, "From: a@bank.example"],
+    ['Authentication-Results: mx.cloudflare.net; spf=pass smtp.mailfrom="x; dmarc=pass; y"@evil.example; dmarc=none', "From: a@bank.example"],
+    ["Authentication-Results: mx.cloudflare.net; spf=fail (x; dmarc=pass )", "From: a@bank.example"],
+    ["Authentication-Results: mx.cloudflare.net; dmarc=pass; dmarc=fail", "From: a@bank.example"],
+    [good, "From: a@bank.example, b@evil.example"],
+    [good, "From: a@bank.example", "From: b@evil.example"],
+    [good, "From: nobody"],
+    [good],
+  ]) assert.equal(from(...lines), null, lines.join(" | "));
+});
+
+test("limits: new addresses 5 a day and a third together, others 20, and 5 for one email", async () => {
+  const { claim, receive, sent } = world();
+  const honest = await claim("honest", { old: true });
+  const write = async (box, emails) => { for (let i = 0; i < emails; i += 1) await receive(box.name, {}); return box.inbox(); };
+  let spam = 0;
+  for (let i = 0; i < 8; i += 1) {
+    const box = await claim(`fresh-${i}`);
+    for (const mail of await write(box, 2)) for (let j = 0; j < 5; j += 1) if ((await box.reply(mail)) === 201) spam += 1;
+  }
+  assert.equal(spam, 30);
+  const mails = await write(honest, 5);
+  const results = [];
+  for (const mail of mails) for (let i = 0; i < 6; i += 1) results.push(await honest.reply(mail));
+  assert.deepEqual(results.slice(0, 6), [201, 201, 201, 201, 201, 429]);
+  assert.equal(results.filter((s) => s === 201).length, 20);
+  assert.equal(sent.length, 50);
+});
+
+test("a pass ends after 30 days", async (t) => {
+  const { claim, receive } = world();
+  const nova = await claim("nova", { old: true });
+  await receive("nova", {});
+  const [mail] = await nova.inbox();
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 31 * 24 * 60 * 60_000 });
+  assert.equal(await nova.reply(mail), 403);
+});
+
+test("one sender cannot fill a mailbox", async () => {
+  const { claim, receive, db } = world();
+  const nova = await claim("nova");
+  for (let i = 0; i < 50; i += 1) assert.equal(await receive("nova", {}, { from: `x${i}@s${i}.evil.example` }), null);
+  assert.match(await receive("nova", {}, { from: "new@t.evil.example" }), /Too many/);
+  assert.equal(await receive("nova", {}, { from: "ana@cafe.test.com" }), null);
+  db.prepare("UPDATE messages SET size = 10000000").run();
+  assert.match(await receive("nova", {}, { from: "ana@cafe.test.com" }), /full/);
+  assert.match(await receive("nobody", {}), /not found/);
+  assert.ok(!JSON.stringify(db.prepare("SELECT * FROM messages").all()).includes("evil"));
+  assert.equal(nova.status, 201);
+});
+
+test("names that look official are refused", () => {
+  for (const name of ["admin", "administrator", "mailer-daemon", "sysadmin", "ssladmin", "valid", "val1d", "vaiid", "valid-support", "support-team", "adm1n", "dmarc", "xn--pypal-4ve", "postmaster", "w3bmaster", "no-reply", "a", "-ab", "UPPER"]) assert.ok(!allowedName(name), name);
+  for (const name of ["nova", "budi-agent", "max-42", "helper-bot", "infobot", "r2d2"]) assert.ok(allowedName(name), name);
+});
+
+test("one connection only claims a few addresses a day, without its IP being kept", async () => {
+  const { claim, db } = world({ CLAIMS_PER_DAY: undefined });
+  const from = async (ip, names) => { const all = []; for (const name of names) all.push((await claim(name, { ip })).status); return all; };
+  assert.deepEqual(await from("203.0.113.5", ["aaa", "bbb", "ccc", "ddd", "eee", "fff"]), [201, 201, 201, 201, 201, 429]);
+  assert.deepEqual(await from("203.0.113.6", ["ggg"]), [201]);
+  for (let i = 0; i < 5; i += 1) await claim(`six-${i}`, { ip: `2001:db8:1:2::${i + 1}` });
+  assert.deepEqual([(await claim("six-x", { ip: "2001:db8:1:2:9:9:9:9" })).status, (await claim("six-y", { ip: "2001:db8:1:3::1" })).status], [429, 201]);
+  assert.ok(!JSON.stringify(db.prepare("SELECT * FROM claims").all()).includes("203.0"));
+});
+
+test("it refuses to run with the public test secret on a real domain, and refuses huge requests", async () => {
+  const { env, request } = world();
+  assert.equal((await request("/claim", { method: "POST", body: "x".repeat(200_000), headers: { "content-length": "200000" } })).status, 413);
+  await assert.rejects(worker.fetch(new Request("http://x/messages"), { ...env, MAIL_DOMAIN: "real.example", SERVER_SECRET: "local-test-only" }), /SERVER_SECRET/);
+  await assert.rejects(worker.fetch(new Request("http://x/messages"), { ...env, SERVER_SECRET: "" }), /SERVER_SECRET/);
+});
+
+// A real USDG transfer on Robinhood Chain, read from the public node on 2026-12-16.
+const transfer = JSON.parse(readFileSync(new URL("./files/usdg-transfer.json", import.meta.url), "utf8"));
+const [, sender, receiver] = transfer.logs.find(({ address, topics }) => address === USDG && topics[0].startsWith("0xddf252ad")).topics.map((topic) => `0x${topic.slice(-40)}`);
+
+test("a real transfer counts for the wallet that paid, and nothing that only looks like one", () => {
+  const deal = { payTo: receiver, price: "51.637551" };
+  assert.equal(payerIn(transfer, deal), sender);
+  assert.equal(payerIn(transfer, { ...deal, payTo: `0x${receiver.slice(2).toUpperCase()}` }), sender);
+  const change = (part) => ({ ...transfer, logs: transfer.logs.map((log) => ({ ...log, ...part })) });
+  for (const [why, receipt, terms] of [
+    ["not in a block", null], ["failed", { ...transfer, status: "0x0" }], ["another token", change({ address: `0x${"1".repeat(40)}` })],
+    ["someone else got it", transfer, { payTo: sender }], ["too little", transfer, { price: "51.637552" }], ["too much", transfer, { price: "5" }], ["one unit short", change({ data: "0x4c4b3f" }), { price: "5" }],
+  ]) assert.equal(payerIn(receipt, { ...deal, ...terms }), null, why);
+  assert.equal(payerIn(change({ data: "0x4c4b40" }), { ...deal, price: "5" }), sender); // Exactly 5 USDG.
+});
+
+test("two agents per wallet are free, and each payment adds one", async (t) => {
+  const account = privateKeyToAccount(generatePrivateKey());
+  const topic = (address) => `0x${address.slice(2).toLowerCase().padStart(64, "0")}`;
+  const paidBy = (from) => ({ ...transfer, logs: transfer.logs.map((log) => ({ ...log, topics: [log.topics[0], topic(from), topic(receiver)], data: "0x4c4b40" })) });
+  let receipt = null;
+  let asked = 0;
+  t.mock.method(globalThis, "fetch", async () => { asked += 1; if (receipt === "down") throw new Error("down"); return Response.json({ result: receipt }); });
+  const { claim, request, db } = world({ PAY_TO: receiver, RPC_URL: "http://chain", AGENT_PRICE: "5" });
+  const pay = async (tx) => { const text = JSON.stringify({ tx }); const r = await request("/payments", { method: "POST", body: text, headers: { "cf-connecting-ip": "203.0.113.5", "content-length": String(text.length) } }); return [r.status, (await r.json()).paid]; };
+  const tx = (n) => `0x${String(n).repeat(64)}`;
+
+  for (const name of ["ali", "siti"]) assert.equal((await claim(name, { account })).status, 201);
+  const third = await claim("budi", { account });
+  assert.deepEqual([third.status, third.answer.pay], [402, { price: "5", to: receiver, token: USDG, chain: 4663 }]);
+  assert.equal((await claim("ali", { account })).status, 409); // Told before paying that the name is gone.
+
+  assert.deepEqual(await pay(tx(1)), [202, false]);
+  receipt = "down";
+  assert.deepEqual(await pay(tx(1)), [503, undefined]);
+  receipt = paidBy(`0x${"9".repeat(40)}`);
+  assert.deepEqual(await pay(tx(2)), [200, true]); // Someone else's payment helps only them.
+  assert.equal((await claim("budi", { account })).status, 402);
+  receipt = paidBy(account.address);
+  assert.deepEqual([await pay(tx(1)), await pay(tx(1))], [[200, true], [200, true]]);
+  const both = await Promise.all([claim("budi", { account }), claim("dewi", { account })]);
+  assert.deepEqual(both.map(({ status }) => status).sort(), [201, 402]);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM payments").get().n, 2);
+  assert.deepEqual([await pay("0x12"), await pay(`${tx(1)}0`)], [[400, undefined], [400, undefined]]);
+  const before = asked;
+  for (let i = 0; i < 110; i += 1) { receipt = null; await pay(`0x${i.toString(16).padStart(64, "0")}`); }
+  assert.ok(asked - before <= 100);
+});
+
+test("nobody is asked to pay while no wallet is set to receive it", async () => {
+  const account = privateKeyToAccount(generatePrivateKey());
+  const { claim, request } = world();
+  for (const name of ["ali", "siti"]) await claim(name, { account });
+  const third = await claim("budi", { account });
+  assert.deepEqual([third.status, third.answer.pay], [403, undefined]);
+  assert.equal((await request("/payments", { method: "POST", body: JSON.stringify({ tx: `0x${"1".repeat(64)}` }), headers: { "content-length": "78" } })).status, 404);
+});
+
+// A world with a fake Amazon, fake domain records and a fake chain. Everything else is the real Worker.
+function domainWorld(t) {
+  const w = world({ PAY_TO: receiver, RPC_URL: "http://chain", AGENT_PRICE: "5", DOMAIN_PRICE: "10", SES_KEY_ID: "key", SES_SECRET: "secret", SES_REGION: "eu-west-1" });
+  const net = { records: {}, signed: new Set(), identities: new Set(), sent: [], receipts: {}, down: false };
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    if (net.down) throw new Error("down");
+    if (url.hostname === "cloudflare-dns.com") {
+      const found = net.records[url.searchParams.get("name")];
+      return Response.json(found ? { Status: 0, Answer: found.map((value) => ({ type: 16, data: `"${value}"` })) } : { Status: 3 });
+    }
+    if (url.hostname === "chain") return Response.json({ result: net.receipts[(await request.json()).params[0]] ?? null });
+    assert.equal(url.host, "email.eu-west-1.amazonaws.com");
+    assert.match(request.headers.get("authorization"), /^AWS4-HMAC-SHA256 Credential=key\/\d{8}\/eu-west-1\/ses\/aws4_request/);
+    const domain = url.pathname.split("/")[4];
+    if (url.pathname.endsWith("/outbound-emails")) { net.sent.push(await request.json()); return Response.json({ MessageId: "1" }); }
+    if (request.method === "POST") {
+      const { EmailIdentity } = await request.json();
+      if (net.identities.has(EmailIdentity)) return Response.json({}, { status: 400, headers: { "x-amzn-errortype": "AlreadyExistsException" } });
+      net.identities.add(EmailIdentity);
+      return Response.json({ DkimAttributes: { Tokens: ["t1", "t2", "t3"] } });
+    }
+    if (request.method === "DELETE") { net.identities.delete(domain); return Response.json({}); }
+    return Response.json({ VerifiedForSendingStatus: net.signed.has(domain), DkimAttributes: { Tokens: ["t1", "t2", "t3"] } });
+  });
+  const topic = (address) => `0x${address.slice(2).toLowerCase().padStart(64, "0")}`;
+  let n = 0;
+  const pays = async (account, amount) => {
+    const tx = `0x${String(++n).padStart(64, "0")}`;
+    net.receipts[tx] = { ...transfer, logs: transfer.logs.map((log) => ({ ...log, topics: [log.topics[0], topic(account.address), topic(receiver)], data: `0x${(amount * 1e6).toString(16)}` })) };
+    const text = JSON.stringify({ tx });
+    return (await w.request("/payments", { method: "POST", body: text, headers: { "content-length": String(text.length) } })).status;
+  };
+  const ask = async (agent, method, path, value) => { const r = await agent.call(method, `/address${path}`, value ?? (method === "GET" || method === "DELETE" ? undefined : {})); return { status: r.status, ...(await r.json()) }; };
+  // Puts the records where the page says they belong.
+  const addRecords = (own) => { const [proof] = own.records; net.records[proof.name] = [proof.value]; net.signed.add(own.domain); };
+  return { ...w, net, pays, ask, addRecords };
+}
+const wallet = () => privateKeyToAccount(generatePrivateKey());
+
+test("an own domain: free to receive, and to answer from it only with proof and payment", async (t) => {
+  const { claim, receive, sent, net, pays, ask, addRecords } = domainWorld(t);
+  const account = wallet();
+  const ali = await claim("ali", { account, old: true });
+  for (const address of ["nope", "a@localhost", "x@mail.test", "x@sub.mail.test", "a@com", "Ali <a@protela.com>", ""]) assert.equal((await ask(ali, "PUT", "", { address })).status, 400, address);
+  const own = await ask(ali, "PUT", "", { address: " Admin@Protela.com " });
+  assert.deepEqual([own.address, own.arrived, own.proven, own.canReply], ["admin@protela.com", false, false, false]);
+  assert.deepEqual(own.records.map(({ type, name }) => `${type} ${name}`), ["TXT _valid.protela.com", ...["t1", "t2", "t3"].map((x) => `CNAME ${x}._domainkey.protela.com`)]);
+
+  // Forwarding works at once, without proof or payment.
+  assert.equal(await receive("ali", { To: "admin@protela.com" }, { from: "ana@shop.example", forwardedBy: "srs0=x@protela.com" }), null);
+  assert.equal((await ask(ali, "GET", "")).arrived, true);
+  const [mail] = await ali.inbox();
+  const from = { from: "admin@protela.com" };
+  assert.equal(await ali.reply(mail, from), 409);
+  assert.equal((await ask(ali, "POST", "/pay")).status, 409); // Nobody pays before it works.
+
+  assert.deepEqual((await ask(ali, "POST", "/check")).found, { proof: false, signing: false });
+  net.signed.add("protela.com"); // Somebody set the domain up for us, but not this wallet.
+  assert.equal((await ask(ali, "POST", "/check")).proven, false);
+  addRecords(own);
+  assert.equal((await ask(ali, "POST", "/check")).proven, true);
+  assert.equal(await ali.reply(mail, from), 409);
+  const bill = await ask(ali, "POST", "/pay");
+  assert.deepEqual([bill.status, bill.pay.price, bill.pay.from], [402, "10", account.address.toLowerCase()]);
+
+  assert.equal(await pays(account, 5), 200); // That buys an agent, not a year.
+  assert.equal((await ask(ali, "POST", "/pay")).status, 402);
+  assert.equal(await pays(wallet(), 10), 200); // Someone else's.
+  assert.equal((await ask(ali, "POST", "/pay")).status, 402);
+  assert.equal(await pays(account, 10), 200);
+  const done = await ask(ali, "POST", "/pay");
+  assert.equal(done.canReply, true);
+  assert.ok(Math.abs(done.paidUntil - Date.now() - 365 * 24 * 3600_000) < 10_000);
+  assert.equal((await ask(ali, "POST", "/pay")).status, 409); // Not twice by accident.
+
+  assert.equal(await ali.reply(mail, from), 201);
+  assert.equal(await ali.reply(mail), 201); // The usual address still works.
+  assert.deepEqual([net.sent.length, net.sent[0].FromEmailAddress, net.sent[0].Destination.ToAddresses], [1, "admin@protela.com", ["ana@shop.example"]]);
+  assert.match(net.sent[0].Content.Simple.Body.Text.Data, /Written by an AI agent\. admin@protela\.com/);
+  assert.deepEqual(sent.map((m) => m.from), ["ali@mail.test"]);
+  for (const other of ["ceo@protela.com", "admin@protela.com.evil.example", "siti@mail.test", "", null]) assert.equal(await ali.reply(mail, { from: other }), 409, String(other));
+
+  // Another agent of the same wallet is covered by the same payment. One of another wallet is not.
+  const siti = await claim("siti", { account });
+  assert.equal((await ask(siti, "PUT", "", { address: "admin@protela.com" })).status, 409);
+  assert.equal((await ask(siti, "PUT", "", { address: "siti@protela.com" })).canReply, true);
+  const thief = await claim("thief");
+  assert.deepEqual([(await ask(thief, "PUT", "", { address: "admin@protela.com" })).canReply, (await ask(thief, "POST", "/check")).proven], [false, false]);
+  await receive("thief", {});
+  assert.equal(await thief.reply((await thief.inbox())[0], from), 409);
+  assert.equal((await ask(thief, "POST", "/pay")).status, 409);
+});
+
+test("a domain with a new owner goes to the new owner, and the old one can no longer answer from it", async (t) => {
+  const { claim, receive, pays, net, ask, addRecords } = domainWorld(t);
+  const [before, after] = [wallet(), wallet()];
+  const old = await claim("old", { account: before, old: true });
+  const mine = await ask(old, "PUT", "", { address: "hi@protela.com" });
+  addRecords(mine);
+  await ask(old, "POST", "/check");
+  await pays(before, 10);
+  assert.equal((await ask(old, "POST", "/pay")).canReply, true);
+  const next = await claim("next", { account: after });
+  const theirs = await ask(next, "PUT", "", { address: "hi@protela.com" });
+  const name = "_valid.protela.com";
+  assert.notEqual(theirs.records[0].value, mine.records[0].value);
+  net.records[name] = [mine.records[0].value, theirs.records[0].value];
+  assert.equal((await ask(next, "POST", "/check")).status, 409); // Both records there, so the first one keeps it.
+  net.records[name] = [theirs.records[0].value];
+  assert.equal((await ask(next, "POST", "/check")).proven, true);
+  await receive("old", {});
+  assert.equal(await old.reply((await old.inbox())[0], { from: "hi@protela.com" }), 409);
+  assert.equal((await ask(next, "GET", "")).canReply, false); // Pays for itself.
+});
+
+test("a paid year ends, can be renewed only near its end, and the rest keeps working", async (t) => {
+  const { claim, receive, pays, ask, addRecords } = domainWorld(t);
+  const account = wallet();
+  const ali = await claim("ali", { account, old: true });
+  addRecords(await ask(ali, "PUT", "", { address: "admin@protela.com" }));
+  await ask(ali, "POST", "/check");
+  await pays(account, 10);
+  const { paidUntil } = await ask(ali, "POST", "/pay");
+  const day = 24 * 3600_000;
+  t.mock.timers.enable({ apis: ["Date"], now: paidUntil - 30 * day });
+  await pays(account, 10);
+  assert.equal((await ask(ali, "POST", "/pay")).paidUntil, paidUntil + 365 * day); // No day is lost.
+  t.mock.timers.setTime(paidUntil + 366 * day);
+  await receive("ali", { To: "admin@protela.com" });
+  const [mail] = await ali.inbox();
+  assert.deepEqual([await ali.reply(mail, { from: "admin@protela.com" }), await ali.reply(mail)], [409, 201]);
+});
+
+test("own domains: a stopped network, floods and forgotten domains do no harm", async (t) => {
+  const { claim, ask, net, db } = domainWorld(t);
+  const ali = await claim("ali");
+  for (let i = 0; i < 5; i += 1) assert.equal((await ask(ali, "PUT", "", { address: `a@shop${i}.example` })).status, 200);
+  assert.equal((await ask(ali, "PUT", "", { address: "a@shop9.example" })).status, 429);
+  assert.equal(net.identities.size, 5);
+  net.down = true;
+  assert.equal((await ask(ali, "POST", "/check")).status, 503);
+  net.down = false;
+  db.prepare("UPDATE domains SET added_at = 0").run();
+  db.prepare("DELETE FROM claims").run();
+  assert.equal((await ask(ali, "PUT", "", { address: "a@new.example" })).status, 200);
+  assert.deepEqual([...net.identities], ["new.example"]);
+  assert.deepEqual([(await ask(ali, "DELETE", "")).status, (await ask(ali, "GET", "")).address, (await ask(ali, "POST", "/nope")).status], [200, undefined, 404]);
+});
+
+test("forwarded email is counted by who really wrote it", async () => {
+  const { claim, receive } = world();
+  await claim("ali");
+  for (let i = 0; i < 60; i += 1) assert.equal(await receive("ali", {}, { from: `x@shop${i}.example`, forwardedBy: "srs0=a@protela.com" }), null);
+  for (let i = 0; i < 50; i += 1) await receive("ali", {}, { dmarc: "fail", from: "x@evil.example", forwardedBy: "srs0=a@protela.com" });
+  assert.match(await receive("ali", {}, { dmarc: "fail", from: "x@evil.example", forwardedBy: "srs0=a@protela.com" }), /Too many/);
+});
+
+test("the fake chain of the local tests sells nothing on a real domain", async () => {
+  const { sells } = await import("../src/pay.mjs");
+  const till = { PAY_TO: receiver, RPC_URL: "http://127.0.0.1:8798" };
+  assert.deepEqual([sells({ ...till, MAIL_DOMAIN: "mail.test" }), sells({ ...till, MAIL_DOMAIN: "real.example" }), sells({ ...till, RPC_URL: "https://rpc.example", MAIL_DOMAIN: "real.example" }), sells({ MAIL_DOMAIN: "mail.test" })], [true, false, true, false]);
+});
+
+test("without Amazon an own domain still receives, and nothing is offered, checked or sold", async (t) => {
+  const { env, claim, receive, sent, db } = world({ MAIL_DOMAIN: "real.example", PAY_TO: receiver, RPC_URL: "https://chain", DOMAIN_PRICE: "10" });
+  t.mock.method(globalThis, "fetch", async () => { throw new Error("nothing may be asked outside"); });
+  const account = wallet();
+  const ali = await claim("ali", { account, old: true });
+  const ask = async (method, path, value) => { const r = await ali.call(method, `/address${path}`, value); return { status: r.status, ...(await r.json()) }; };
+  const own = await ask("PUT", "", { address: "admin@protela.com" });
+  assert.deepEqual([own.status, own.offered, own.price, own.records, own.canReply, own.canPay], [200, false, undefined, [], false, false]);
+  await receive("ali", { To: "Admin <admin@protela.com>" }, { from: "ana@shop.example", forwardedBy: "srs0=x@protela.com" });
+  assert.equal((await ask("GET", "")).arrived, true);
+  assert.deepEqual([(await ask("POST", "/check", {})).status, (await ask("POST", "/pay", {})).status], [404, 409]);
+  const [mail] = await ali.inbox();
+  assert.deepEqual([await ali.reply(mail, { from: "admin@protela.com" }), await ali.reply(mail)], [409, 201]);
+  assert.deepEqual(sent.map((m) => m.from), ["ali@real.example"]);
+  // Amazon is added later: the same address gets its records then, and nothing that came in is lost.
+  Object.assign(env, { SES_KEY_ID: "key", SES_SECRET: "secret", SES_REGION: "eu-west-1" });
+  t.mock.method(globalThis, "fetch", async () => Response.json({ DkimAttributes: { Tokens: ["t1", "t2", "t3"] } }));
+  assert.deepEqual([(await ask("GET", "")).offered, (await ask("GET", "")).records], [true, []]);
+  const later = await ask("PUT", "", { address: "admin@protela.com" });
+  assert.deepEqual([later.records.length, later.arrived], [4, true]);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM domains").get().n, 1);
+});

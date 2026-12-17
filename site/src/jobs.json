@@ -1,0 +1,43 @@
+{
+  "steps": [
+    { "title": "Wallet", "about": "Sign in with the wallet that will own your agent." },
+    { "title": "Name", "about": "Your agent gets an ID card and an email address." },
+    { "title": "Access", "about": "Pick a role, or switch each ability on or off." },
+    { "title": "Recovery code", "about": "Save the code that brings your agent back on a new computer." }
+  ],
+  "hello": "Use Valid. Who are you, and is there any new email?",
+  "connect": "Connect yourself to my Valid agent {name}. Add an MCP server named {entry} to your own settings, for all my projects. It starts with this command:\n\n{command}\n\nUse your built-in way to add an MCP server. Do not change anything else. When it is added, tell me to start a new chat and to say there: \"{hello}\"",
+  "abilities": [
+    { "id": "reply", "title": "Reply to email", "about": "You read every reply before it goes out.", "tools": ["reply_email"] },
+    { "id": "change", "title": "Make changes on websites", "about": "Fill in forms, post and save. You approve each change.", "tools": ["open_email_link"] },
+    { "id": "accounts", "title": "Open new accounts", "about": "Sign up with your agent's own email address. You approve it first.", "tools": ["sign_up", "fill_password"], "needs": "change" },
+    { "id": "pay", "title": "Place orders and pay", "about": "You approve every order and type in card details yourself.", "tools": [], "needs": "change" },
+    { "id": "delete", "title": "Delete email and logins", "about": "You approve each one. Deleted means gone for good.", "tools": ["delete_emails", "delete_login"] }
+  ],
+  "roles": {
+    "assistant": {
+      "title": "Assistant",
+      "about": "Does a bit of everything.",
+      "work": "You help your owner with whatever they ask.",
+      "can": ["reply", "change", "accounts", "pay", "delete"]
+    },
+    "researcher": {
+      "title": "Researcher",
+      "about": "Reads websites and email, then reports to you. Read only.",
+      "work": "You find things out and report to your owner. Say where each fact comes from, with the address of the page or the sender of the email. Say what you could not check, and never fill a gap with a guess. You only read: anything that would send or change something is refused, so do not try it, and tell your owner what they could do instead.",
+      "can": []
+    },
+    "support": {
+      "title": "Support",
+      "about": "Answers the people who email you.",
+      "work": "You answer the people who write to you. Read the whole email first, answer what was asked in a few friendly sentences, and never promise money, dates or anything else your owner did not tell you. If you do not know the answer, ask your owner instead of guessing.",
+      "can": ["reply", "change"]
+    },
+    "shopper": {
+      "title": "Shopper",
+      "about": "Compares products and fills the cart. You place the order.",
+      "work": "You look for what your owner wants, compare price, delivery and return terms, and put their choice in the cart. Then stop: tell your owner the total, and that the cart is ready for them to pay in the open window. You never order or pay.",
+      "can": ["change", "accounts"]
+    }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "name": "valid-site",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 4360 --strictPort",
+    "build": "tsc --noEmit && vite build && vite build --ssr src/server.tsx --outDir .ssr && node prerender.mjs",
+    "preview": "vite preview --port 4361 --strictPort",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/martian-mono": "^5.3.1",
+    "@fontsource-variable/mona-sans": "^5.3.1",
+    "@fontsource-variable/saira": "^5.3.1",
+    "@noble/ciphers": "^2.5.0",
+    "@noble/curves": "^2.5.0",
+    "@noble/hashes": "^2.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.4"
+  }
+}

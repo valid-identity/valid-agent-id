@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { seeded, toAgent } from '../src/agent.ts'
+import { newKey, open, seal } from '../src/seal.ts'
+
+test('sealed text opens with its own key only', () => {
+  const mine = newKey()
+  const sealed = seal('Invoice for December', mine)
+  assert.equal(open(sealed, mine), 'Invoice for December')
+  assert.equal(open(sealed, newKey()), null)
+  assert.notDeepEqual(sealed, seal('Invoice for December', mine))
+})
+
+test('agent names become safe addresses', () => {
+  assert.equal(toAgent('<b>Budi</b> Jr').email, 'bbudib-jr@valididentity.pro')
+  assert.equal(toAgent('  ').name, 'Nova')
+  assert.equal(toAgent('日本').slug, 'agent')
+  assert.equal(seeded('nova')(), seeded('nova')())
+})
+
+test('every page has text, a title and a description of its own, and never says "its"', async () => {
+  const { createServer } = await import('vite')
+  const vite = await createServer({ cacheDir: 'node_modules/.vite-test', optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, ws: false }, appType: 'custom', logLevel: 'error' })
+  try {
+    const { head, PAGES, render } = await vite.ssrLoadModule('/src/server.tsx')
+    const heads = PAGES.map(({ path }: { path: string }) => head(path))
+    assert.equal(new Set(heads.map((h: string) => h.match(/<title>.*<\/title>/)![0])).size, PAGES.length)
+    for (const { path, title, description } of PAGES) {
+      const html = render(path)
+      assert.equal(html.match(/<h1/g).length, 1, path)
+      assert.ok(title.length <= 62 && description.length <= 170, `${path}: ${title.length}, ${description.length}`)
+      assert.doesNotMatch(`${html} ${title} ${description}`, /\bits\b|private test|\u2014/i, path)
+    }
+    assert.match(head('/faq/'), /"@type":"FAQPage"/)
+    assert.match(head('/nothing'), /noindex/)
+  } finally { await vite.close() }
+})

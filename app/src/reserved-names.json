@@ -1,0 +1,4 @@
+{
+  "exact": ["account", "accounts", "autoconfig", "autodiscover", "billing", "bounce", "bounces", "ceo", "contact", "dmarc", "help", "helpdesk", "info", "legal", "mail", "mailerdaemon", "noreply", "donotreply", "payment", "payments", "press", "privacy", "root", "sales", "service", "services", "staff", "system", "team", "wallet"],
+  "anywhere": ["abuse", "admin", "hostmaster", "official", "postmaster", "security", "support", "valid", "webmaster"]
+}

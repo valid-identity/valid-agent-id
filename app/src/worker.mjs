@@ -1,0 +1,297 @@
+import { getDomain } from "tldts";
+import { verifyMessage } from "viem";
+import { bytesToHex, claimMessage, hexToBytes, seal, verifyRequest } from "./crypto.mjs";
+import { allowedName } from "./names.mjs";
+import { checkDomain, CHECKS_PER_DAY, describe, noteArrival, payForYear, removeAddress, replyAddress, setAddress } from "./domains.mjs";
+import { FREE_AGENTS, paidFor, payment, receiptOf, sells } from "./pay.mjs";
+import { sendFromDomain } from "./provider.mjs";
+import { DAILY_REPLIES, footer, MAX_REPLY, replySubject } from "./reply.mjs";
+import { isAddress, provenSender } from "./sender.mjs";
+
+const KEY = /^[0-9a-f]{64}$/;
+const BOX_KEY = /^[0-9a-f]{2432}$/;
+const MAX_EMAIL_BYTES = 10 * 1024 * 1024;
+const MAX_MESSAGES = 2_000;
+const MAX_MAILBOX_BYTES = 300 * 1024 * 1024;
+const DAILY_FROM_ONE_DOMAIN = 50; // So one sender cannot fill a mailbox.
+const MAX_LOGINS = 200;
+const MAX_LOGIN_BYTES = 8 * 1024;
+const MAX_BODY_BYTES = 100 * 1024;
+const MAX_HEADER = 500; // Longer senders and subjects are cut in the list. The email itself stays whole.
+const DAY_MS = 24 * 60 * 60_000;
+const PAGE = 50;
+const NEW_MS = 7 * DAY_MS; // A week-old address is harder to make in bulk, so a new one may send less.
+const NEW_DAILY_REPLIES = 5;
+const REPLIES_PER_EMAIL = 5;
+const PASS_MS = 30 * DAY_MS;
+const CLAIMS_PER_DAY = 5;
+const PAYMENT_CHECKS_PER_DAY = 100; // Each one asks the chain.
+const TX = /^0x[0-9a-f]{64}$/;
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const CLAIM_WINDOW_MS = 5 * 60_000;
+const REQUEST_WINDOW_MS = 60_000;
+
+const json = (body, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+const objectKey = (mailbox, id) => `${mailbox}/${id}`;
+
+// The local test value is public. With it, anyone could make passes to send email from here.
+function secretOf(env) {
+  if (!env.SERVER_SECRET || (env.SERVER_SECRET === "local-test-only" && env.MAIL_DOMAIN !== "mail.test")) throw new Error("SERVER_SECRET is not set");
+  return env.SERVER_SECRET;
+}
+const macKey = (env) => crypto.subtle.importKey("raw", new TextEncoder().encode(secretOf(env)), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+const macText = (parts) => new TextEncoder().encode(JSON.stringify(parts));
+const tag = async (env, ...parts) => bytesToHex(new Uint8Array(await crypto.subtle.sign("HMAC", await macKey(env), macText(parts))));
+const dayOf = (time) => Math.floor(time / DAY_MS);
+// With IPv6 one customer has a whole range, so the first half counts as one.
+const network = (ip) => (ip.includes(":") ? new URL(`http://[${ip}]`).hostname.slice(1, -1).split("::")[0].split(":").slice(0, 4).join(":") : ip);
+
+// Free things are limited per internet connection, because wallets are free to make.
+async function takeTurn(request, env, kind, limit) {
+  const now = Date.now();
+  const source = await tag(env, kind, network(request.headers.get("cf-connecting-ip") ?? ""), dayOf(now));
+  await env.DB.prepare("DELETE FROM claims WHERE claimed_at < ?").bind(now - DAY_MS).run();
+  const turn = await env.DB.prepare("INSERT INTO claims (source, claimed_at) SELECT ?1, ?2 WHERE (SELECT COUNT(*) FROM claims WHERE source = ?1) < ?3").bind(source, now, limit).run();
+  return turn.meta.changes > 0;
+}
+
+// Two agents per wallet are free. Every payment adds one.
+const ROOM = `(SELECT COUNT(*) FROM mailboxes WHERE wallet = ?1) < ${FREE_AGENTS} + (SELECT COUNT(*) FROM payments WHERE wallet = ?1 AND kind = 'agent')`;
+
+// Why this wallet cannot have this name now, or null.
+async function refusal(name, wallet, env) {
+  if (await env.DB.prepare("SELECT 1 FROM mailboxes WHERE name = ?").bind(name).first()) return json({ error: "This name is taken. If it is yours, use your recovery code" }, 409);
+  if ((await env.DB.prepare(`SELECT ${ROOM} AS room`).bind(wallet).first()).room) return null;
+  if (!sells(env)) return json({ error: `This wallet already has ${FREE_AGENTS} agents. More than that is not possible yet` }, 403);
+  return json({ error: "One more agent has to be paid for", pay: payment(env, env.AGENT_PRICE) }, 402);
+}
+
+async function recordPayment(request, env) {
+  const { tx } = (await request.json().catch(() => null)) ?? {};
+  if (!TX.test(tx)) return json({ error: "Invalid request" }, 400);
+  if (!sells(env)) return json({ error: "Not found" }, 404);
+  if (await env.DB.prepare("SELECT 1 FROM payments WHERE tx = ?").bind(tx).first()) return json({ paid: true });
+  if (!(await takeTurn(request, env, "payment", PAYMENT_CHECKS_PER_DAY))) return json({ error: "Too many payment checks from this connection today. Try again tomorrow" }, 429);
+  const receipt = await receiptOf(tx, env.RPC_URL).catch(() => undefined);
+  if (receipt === undefined) return json({ error: "Robinhood Chain does not answer right now. Your payment is safe, try again in a minute" }, 503);
+  if (receipt === null) return json({ paid: false }, 202); // Not in a block yet.
+  const paid = paidFor(receipt, env);
+  if (!paid) return json({ error: "This is not a payment to Valid" }, 400);
+  await env.DB.prepare("INSERT OR IGNORE INTO payments (tx, wallet, kind, paid_at) VALUES (?, ?, ?, ?)").bind(tx, paid.wallet, paid.kind, Date.now()).run();
+  return json({ paid: true });
+}
+
+async function claim(request, env) {
+  const body = await request.json().catch(() => null);
+  const { name, wallet, boxKey, authKey, issuedAt, signature } = body ?? {};
+  if (!allowedName(name)) return json({ error: "That name cannot be used" }, 400);
+  if (!BOX_KEY.test(boxKey) || !KEY.test(authKey) || typeof signature !== "string") return json({ error: "Invalid request" }, 400);
+  if (!Number.isInteger(issuedAt) || Math.abs(Date.now() - issuedAt) > CLAIM_WINDOW_MS) return json({ error: "Signature expired" }, 400);
+
+  const message = claimMessage({ domain: env.MAIL_DOMAIN, name, boxKey, authKey, issuedAt });
+  const valid = await verifyMessage({ address: wallet, message, signature }).catch(() => false);
+  if (!valid) return json({ error: "Wallet signature does not match" }, 401);
+
+  // A key that does not work would lose every email, so it is tried here.
+  try { seal(new Uint8Array(1), boxKey, "test"); } catch { return json({ error: "Invalid request" }, 400); }
+
+  const payer = wallet.toLowerCase();
+  const refused = await refusal(name, payer, env);
+  if (refused) return refused;
+  if (!(await takeTurn(request, env, "claim", Number(env.CLAIMS_PER_DAY ?? CLAIMS_PER_DAY)))) return json({ error: "Too many new addresses from this connection today. Try again tomorrow" }, 429);
+
+  // Checked again in the same step, so two claims at once cannot share the last place.
+  const result = await env.DB.prepare(`INSERT OR IGNORE INTO mailboxes (name, wallet, box_key, auth_key, created_at) SELECT ?2, ?1, ?3, ?4, ?5 WHERE ${ROOM}`)
+    .bind(payer, name, boxKey, authKey, Date.now())
+    .run();
+  if (!result.meta.changes) return (await refusal(name, payer, env)) ?? json({ error: "That did not work. Try again" }, 409);
+  return json({ address: `${name}@${env.MAIL_DOMAIN}` }, 201);
+}
+
+async function authenticate(request, url, body, env) {
+  const name = request.headers.get("x-mailbox") ?? "";
+  const time = Number(request.headers.get("x-time"));
+  const signature = request.headers.get("x-signature") ?? "";
+  if (!name || name.length > 30 || !(Math.abs(Date.now() - time) <= REQUEST_WINDOW_MS)) return null;
+  const mailbox = await env.DB.prepare("SELECT name, auth_key FROM mailboxes WHERE name = ?").bind(name).first();
+  if (!mailbox) return null;
+  return verifyRequest(mailbox.auth_key, signature, request.method, url.pathname + url.search, time, body) ? mailbox.name : null;
+}
+
+async function listMessages(mailbox, query, env) {
+  const [, time, id] = /^(\d{1,15})_([0-9a-f-]{36})$/.exec(query.get("before") ?? "") ?? [, Number.MAX_SAFE_INTEGER, ""];
+  const { results } = await env.DB.prepare(
+    `SELECT id, received_at, size, preview FROM messages
+     WHERE mailbox = ?1 AND sent = ?2 AND (received_at < ?3 OR (received_at = ?3 AND id < ?4))
+     ORDER BY received_at DESC, id DESC LIMIT ?5`,
+  ).bind(mailbox, query.get("box") === "sent" ? 1 : 0, Number(time), id, PAGE).all();
+  const last = results.at(-1);
+  return json({ messages: results, ...(results.length === PAGE ? { next: `${last.received_at}_${last.id}` } : {}) });
+}
+
+// The mailbox name comes from the verified signature, so one user cannot reach another's mail.
+async function readMessage(mailbox, id, env) {
+  const row = await env.DB.prepare("SELECT preview FROM messages WHERE mailbox = ? AND id = ?").bind(mailbox, id).first();
+  const object = row && (await env.MAIL.get(objectKey(mailbox, id)));
+  if (!object) return json({ error: "Message not found" }, 404);
+  return new Response(object.body, { headers: { "content-type": "application/octet-stream", "cache-control": "no-store", "x-preview": row.preview } });
+}
+
+async function deleteMessage(mailbox, id, env) {
+  const result = await env.DB.prepare("DELETE FROM messages WHERE mailbox = ? AND id = ?").bind(mailbox, id).run();
+  if (!result.meta.changes) return json({ error: "Message not found" }, 404);
+  await env.MAIL.delete(objectKey(mailbox, id));
+  return json({ id });
+}
+
+async function store(mailbox, id, raw, preview, { sent = false, sender = "" }, env) {
+  await env.MAIL.put(objectKey(mailbox.name, id), seal(raw, mailbox.box_key, `${id}/raw`));
+  await env.DB.prepare("INSERT INTO messages (id, mailbox, received_at, size, preview, sent, sender) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(id, mailbox.name, Date.now(), raw.length, bytesToHex(seal(new TextEncoder().encode(JSON.stringify(preview)), mailbox.box_key, `${id}/preview`)), sent ? 1 : 0, sender)
+    .run();
+}
+
+// A pass to answer one email, made when it arrives and sealed into it. So an agent can only
+// write to people who wrote first, and the server keeps no list of them.
+async function sendReply(mailbox, id, body, env) {
+  const { to, email, until, pass, subject, text, messageId, from: wanted } = (() => { try { return JSON.parse(new TextDecoder().decode(body)) ?? {}; } catch { return {}; } })();
+  if (![pass, subject, text].every((part) => typeof part === "string") || !isAddress(to) || !UUID.test(email) || !Number.isInteger(until) || !KEY.test(pass) || !text.trim() || text.length > MAX_REPLY) return json({ error: "Invalid reply" }, 400);
+  if (!(await crypto.subtle.verify("HMAC", await macKey(env), hexToBytes(pass), macText(["reply", mailbox, email, until, to])))) return json({ error: "You can only reply to someone who wrote to you" }, 403);
+  const now = Date.now();
+  if (now > until) return json({ error: "This email is too old to answer" }, 403);
+
+  const sender = await replyAddress(env, mailbox, wanted);
+  if (!sender) return json({ error: "This agent can't reply from that address right now. The owner can see why on their Valid page" }, 409);
+  const { from } = sender;
+
+  const total = Number(env.DAILY_REPLIES_TOTAL);
+  const today = "sent_at > ?4";
+  const taken = await env.DB.prepare(
+    `INSERT INTO replies (mailbox, id, sent_at, email) SELECT ?1, ?2, ?3, ?5
+     WHERE (SELECT COUNT(*) FROM replies WHERE mailbox = ?1 AND ${today}) < (SELECT CASE WHEN created_at > ?6 THEN ?7 ELSE ?8 END FROM mailboxes WHERE name = ?1)
+       AND (SELECT COUNT(*) FROM replies WHERE mailbox = ?1 AND email = ?5) < ?9
+       AND (SELECT COUNT(*) FROM replies WHERE ${today}) < ?10
+       AND ((SELECT created_at FROM mailboxes WHERE name = ?1) <= ?6
+         OR (SELECT COUNT(*) FROM replies JOIN mailboxes ON name = mailbox WHERE ${today} AND created_at > ?6) < ?11)
+     ON CONFLICT DO NOTHING`,
+  ).bind(mailbox, id, now, now - DAY_MS, email, now - NEW_MS, NEW_DAILY_REPLIES, DAILY_REPLIES, REPLIES_PER_EMAIL, total, Math.floor(total / 3)).run();
+  if (!taken.meta.changes) {
+    const again = await env.DB.prepare("SELECT 1 FROM replies WHERE mailbox = ? AND id = ?").bind(mailbox, id).first();
+    return again ? json({ id, already: true }) : json({ error: "The limit for replies is reached. Try again tomorrow" }, 429);
+  }
+
+  const title = replySubject(subject);
+  const full = text.trim() + footer(from);
+  const thread = /^<[^\s<>]{1,900}>$/.test(messageId ?? "") ? { "In-Reply-To": messageId, References: messageId } : {};
+  try {
+    const mail = { to, from, subject: title, text: full, headers: thread };
+    await (sender.own ? sendFromDomain(env, mail) : env.EMAIL.send(mail));
+  } catch (error) {
+    console.error("reply failed", error.code ?? error.name);
+    await env.DB.prepare("DELETE FROM replies WHERE mailbox = ? AND id = ?").bind(mailbox, id).run();
+    return json({ error: "The reply could not be sent" }, 502);
+  }
+  // It is sent. A problem with the copy must not look like a failed reply, or it is sent twice.
+  try {
+    const owner = await env.DB.prepare("SELECT name, box_key FROM mailboxes WHERE name = ?").bind(mailbox).first();
+    const raw = [`From: ${from}`, `To: ${to}`, `Subject: ${title}`, `Date: ${new Date(now).toUTCString()}`, "MIME-Version: 1.0", "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: 8bit", "", full].join("\r\n");
+    await store(owner, id, new TextEncoder().encode(raw), { from, to, subject: title }, { sent: true }, env);
+  } catch (error) {
+    console.error("copy of reply not stored", error.name);
+  }
+  return json({ id }, 201);
+}
+
+async function listLogins(mailbox, env) {
+  const { results } = await env.DB.prepare("SELECT id, updated_at, sealed FROM logins WHERE mailbox = ? ORDER BY updated_at DESC").bind(mailbox).all();
+  return json({ logins: results.map(({ sealed, ...login }) => ({ ...login, sealed: bytesToHex(new Uint8Array(sealed)) })) });
+}
+
+async function saveLogin(mailbox, id, body, env) {
+  if (!body.length || body.length > MAX_LOGIN_BYTES) return json({ error: "Login is empty or too large" }, 413);
+  const result = await env.DB.prepare(
+    `INSERT INTO logins (mailbox, id, updated_at, sealed)
+     SELECT ?1, ?2, ?3, ?4 WHERE (SELECT COUNT(*) FROM logins WHERE mailbox = ?1 AND id <> ?2) < ?5
+     ON CONFLICT (mailbox, id) DO UPDATE SET updated_at = excluded.updated_at, sealed = excluded.sealed`,
+  ).bind(mailbox, id, Date.now(), body, MAX_LOGINS).run();
+  return result.meta.changes ? json({ id }) : json({ error: "Vault is full" }, 409);
+}
+
+async function deleteLogin(mailbox, id, env) {
+  const result = await env.DB.prepare("DELETE FROM logins WHERE mailbox = ? AND id = ?").bind(mailbox, id).run();
+  return result.meta.changes ? json({ id }) : json({ error: "Login not found" }, 404);
+}
+
+const proofFor = (env) => async (domain, wallet) => `valid-${(await tag(env, "domain", domain, wallet)).slice(0, 32)}`;
+
+// The agent's address on its owner's domain. Only the owner's page asks for these.
+async function ownAddress(mailbox, action, body, request, env) {
+  const turn = (kind, limit) => takeTurn(request, env, kind, limit);
+  const input = () => { try { return JSON.parse(new TextDecoder().decode(body))?.address; } catch { return undefined; } };
+  const todo = {
+    "GET ": async () => ({ status: 200, body: await describe(env, mailbox) }),
+    "PUT ": () => setAddress(env, mailbox, input(), { proofFor: proofFor(env), takeTurn: turn }),
+    "DELETE ": () => removeAddress(env, mailbox),
+    "POST check": async () => ((await turn("check", CHECKS_PER_DAY)) ? checkDomain(env, mailbox) : { status: 429, body: { error: "Too many checks from this connection today. Try again tomorrow" } }),
+    "POST pay": () => payForYear(env, mailbox),
+  }[`${request.method} ${action ?? ""}`];
+  const answer = todo ? await todo() : { status: 404, body: { error: "Not found" } };
+  return json(answer.body, answer.status);
+}
+
+export default {
+  async fetch(request, env) {
+    secretOf(env);
+    const url = new URL(request.url);
+    const open = request.method === "POST" && { "/claim": claim, "/payments": recordPayment }[url.pathname]; // Without an address of one's own.
+    const [, kind, id, ...rest] = url.pathname.split("/");
+    const own = kind === "address" && !rest.length;
+    if (!open && !own && (!["messages", "logins", "replies"].includes(kind) || rest.length || (id !== undefined && !UUID.test(id)))) return json({ error: "Not found" }, 404);
+    const length = request.headers.get("content-length");
+    if (request.body && length === null) return json({ error: "Length is missing" }, 411);
+    if (Number(length) > MAX_BODY_BYTES) return json({ error: "Request is too large" }, 413);
+    if (open) return open(request, env);
+
+    const body = new Uint8Array(await request.arrayBuffer());
+    const mailbox = await authenticate(request, url, body, env);
+    if (!mailbox) return json({ error: "Not allowed" }, 401);
+
+    if (own) return ownAddress(mailbox, id, body, request, env);
+    if (kind === "messages" && request.method === "GET") return id ? readMessage(mailbox, id, env) : listMessages(mailbox, url.searchParams, env);
+    if (kind === "messages" && request.method === "DELETE" && id) return deleteMessage(mailbox, id, env);
+    if (kind === "replies" && request.method === "PUT" && id) return sendReply(mailbox, id, body, env);
+    if (kind === "logins" && request.method === "GET" && !id) return listLogins(mailbox, env);
+    if (kind === "logins" && request.method === "PUT" && id) return saveLogin(mailbox, id, body, env);
+    if (kind === "logins" && request.method === "DELETE" && id) return deleteLogin(mailbox, id, env);
+    return json({ error: "Not found" }, 404);
+  },
+
+  async email(message, env) {
+    if (message.rawSize > MAX_EMAIL_BYTES) return message.setReject("Message is too large");
+    const [name, domain] = message.to.toLowerCase().split("@");
+    const raw = new Uint8Array(await new Response(message.raw).arrayBuffer());
+    // Only the proven sender can be answered. A Reply-To is free text, and could point at anyone.
+    const to = provenSender(raw);
+    const id = crypto.randomUUID();
+    const now = Date.now();
+    // Counted per day and per mailbox under a tag that says nothing without the server's secret.
+    // Forwarded email all comes from the forwarder, so the proven sender is counted when there is one.
+    const sentFrom = (to ?? message.from).toLowerCase().split("@").at(-1);
+    const sender = await tag(env, "sender", name, getDomain(sentFrom) ?? sentFrom, dayOf(now));
+    const mailbox = domain === env.MAIL_DOMAIN
+      ? await env.DB.prepare(
+        `SELECT name, box_key, COUNT(id) AS total, COALESCE(SUM(size), 0) AS bytes, COALESCE(SUM(sender = ?2), 0) AS same
+         FROM mailboxes LEFT JOIN messages ON mailbox = name WHERE name = ?1 GROUP BY name`,
+      ).bind(name, sender).first()
+      : null;
+    if (!mailbox) return message.setReject("Address not found");
+    if (mailbox.same >= DAILY_FROM_ONE_DOMAIN) return message.setReject("Too many messages from this sender today");
+    if (mailbox.total >= MAX_MESSAGES || mailbox.bytes + message.rawSize > MAX_MAILBOX_BYTES) return message.setReject("Mailbox is full");
+
+    const header = (key) => (message.headers.get(key) ?? "").slice(0, MAX_HEADER);
+    const until = now + PASS_MS;
+    const reply = to && to.toLowerCase() !== `${name}@${domain}` ? { to, until, pass: await tag(env, "reply", name, id, until, to) } : undefined;
+    await store(mailbox, id, raw, { from: header("from") || message.from, subject: header("subject"), reply }, { sender }, env);
+    await noteArrival(env, name, ["to", "cc"].map((key) => message.headers.get(key) ?? "").join(" "));
+  },
+};

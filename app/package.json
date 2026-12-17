@@ -1,0 +1,40 @@
+{
+  "name": "valid-app",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "db": "npx wrangler@4.169.1 d1 execute DB --local --file schema.sql",
+    "dev": "npx wrangler@4.169.1 dev --port 8799",
+    "setup": "node scripts/setup.mjs",
+    "send": "node scripts/send-test-email.mjs",
+    "test": "node --test test/*.test.mjs",
+    "check": "node scripts/check.mjs",
+    "check:claude": "node scripts/claude-check.mjs",
+    "check:site": "node scripts/site-check.mjs",
+    "check:codex": "node scripts/codex-check.mjs",
+    "card": "node scripts/copy-card.mjs",
+    "open": "node connector/index.mjs open",
+    "demo": "node scripts/demo.mjs",
+    "check:page": "node scripts/page-check.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.5.0",
+    "@noble/ciphers": "2.5.0",
+    "@noble/curves": "2.5.0",
+    "@noble/hashes": "2.5.0",
+    "@noble/post-quantum": "0.8.0",
+    "aws4fetch": "1.0.20",
+    "playwright-core": "1.66.0",
+    "postal-mime": "4.2.1",
+    "tldts": "7.6.9",
+    "unpdf": "3.1.0",
+    "viem": "2.58.13",
+    "zod": "4.6.7"
+  },
+  "bin": {
+    "valid": "connector/index.mjs"
+  }
+}

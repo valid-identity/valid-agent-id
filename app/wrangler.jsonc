@@ -1,0 +1,16 @@
+{
+  // Local test only. There is no real database or bucket behind these names yet.
+  "name": "valid-mail",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-11-01",
+  // SERVER_SECRET becomes a real secret (wrangler secret put) before this goes online. The Worker
+  // refuses to run with this test value on a real domain. CLAIMS_PER_DAY and DOMAINS_PER_DAY go away then too, and DAILY_REPLIES_TOTAL becomes 90.
+  // PAY_TO and RPC_URL here are a made-up wallet and the fake chain of the local tests. Live they become a
+  // wallet used for nothing else and the owner's own provider (the public node refuses Workers). Prices are in
+  // USDG and must differ: an agent is paid once, a domain per year. Own domains also need SES_KEY_ID,
+  // SES_SECRET and SES_REGION as secrets. Without any of these nothing is sold.
+  "vars": { "AGENT_PRICE": "5", "DOMAIN_PRICE": "10", "PAY_TO": "0xabababababababababababababababababababab", "RPC_URL": "http://127.0.0.1:8798", "MAIL_DOMAIN": "mail.test", "SERVER_SECRET": "local-test-only", "DAILY_REPLIES_TOTAL": 90000, "CLAIMS_PER_DAY": 10000, "DOMAINS_PER_DAY": 10000 },
+  "send_email": [{ "name": "EMAIL" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "valid-mail", "database_id": "00000000-0000-0000-0000-000000000000" }],
+  "r2_buckets": [{ "binding": "MAIL", "bucket_name": "valid-mail" }]
+}

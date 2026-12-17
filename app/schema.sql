@@ -1,0 +1,64 @@
+CREATE TABLE IF NOT EXISTS mailboxes (
+  name TEXT PRIMARY KEY,
+  wallet TEXT NOT NULL,
+  box_key TEXT NOT NULL,
+  auth_key TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mailboxes_by_wallet ON mailboxes (wallet);
+-- One row per payment. The transaction is the key, so it counts once. "kind" is agent (one more agent)
+-- or domain (a year of answering from an own domain, which fills in used_for and ends_at once it is used).
+CREATE TABLE IF NOT EXISTS payments (
+  tx TEXT PRIMARY KEY,
+  wallet TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  paid_at INTEGER NOT NULL,
+  used_for TEXT,
+  ends_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS payments_by_wallet ON payments (wallet);
+-- A domain that a wallet wants to use. proven_at is filled in while its records are there.
+CREATE TABLE IF NOT EXISTS domains (
+  domain TEXT NOT NULL,
+  wallet TEXT NOT NULL,
+  tokens TEXT NOT NULL,
+  proof TEXT NOT NULL,
+  added_at INTEGER NOT NULL,
+  proven_at INTEGER,
+  PRIMARY KEY (domain, wallet)
+);
+-- The address of an agent on such a domain. arrived_at is when the first email to it got here.
+CREATE TABLE IF NOT EXISTS own_addresses (mailbox TEXT PRIMARY KEY REFERENCES mailboxes(name), address TEXT NOT NULL, domain TEXT NOT NULL, arrived_at INTEGER);
+CREATE INDEX IF NOT EXISTS own_addresses_by_domain ON own_addresses (domain);
+-- "preview" is the sealed sender and subject. "sender" is a tag that changes every day and only
+-- counts emails from one domain. Nothing readable about a message is stored.
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY,
+  mailbox TEXT NOT NULL REFERENCES mailboxes(name),
+  received_at INTEGER NOT NULL,
+  size INTEGER NOT NULL,
+  preview TEXT NOT NULL,
+  sent INTEGER NOT NULL DEFAULT 0,
+  sender TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS messages_by_mailbox ON messages (mailbox, received_at DESC);
+-- "sealed" holds site, username, password and 2FA key, locked on the user's device.
+CREATE TABLE IF NOT EXISTS logins (
+  mailbox TEXT NOT NULL REFERENCES mailboxes(name),
+  id TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  sealed BLOB NOT NULL,
+  PRIMARY KEY (mailbox, id)
+);
+-- One row per reply, to keep the daily limits. Not who it went to.
+CREATE TABLE IF NOT EXISTS replies (
+  mailbox TEXT NOT NULL REFERENCES mailboxes(name),
+  id TEXT NOT NULL,
+  sent_at INTEGER NOT NULL,
+  email TEXT NOT NULL,
+  PRIMARY KEY (mailbox, id)
+);
+CREATE INDEX IF NOT EXISTS replies_by_time ON replies (sent_at);
+-- New addresses and reported payments per internet connection, kept for one day. "source" is a tag, not the IP address.
+CREATE TABLE IF NOT EXISTS claims (source TEXT NOT NULL, claimed_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS claims_by_source ON claims (source);

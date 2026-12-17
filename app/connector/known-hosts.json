@@ -1,0 +1,4 @@
+{
+  "trackers": ["google-analytics.com", "analytics.google.com", "googletagmanager.com", "doubleclick.net", "segment.io", "sentry.io", "mixpanel.com", "amplitude.com", "hotjar.com", "hotjar.io", "clarity.ms", "nr-data.net", "browser-intake-datadoghq.com", "posthog.com", "fullstory.com", "cloudflareinsights.com", "bugsnag.com", "m.stripe.com", "r.stripe.com"],
+  "puzzles": ["hcaptcha.com", "recaptcha.net", "www.google.com/recaptcha/", "challenges.cloudflare.com", "arkoselabs.com", "funcaptcha.com", "captcha-delivery.com", "geetest.com", "friendlycaptcha.com"]
+}

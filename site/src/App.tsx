@@ -1,0 +1,60 @@
+import { useEffect, useState, type ComponentType } from 'react'
+import { toAgent } from './agent.ts'
+import { ASKED } from './asked.ts'
+import { Brand } from './Brand.tsx'
+import Field from './Field.tsx'
+import Home, { Hero } from './Home.tsx'
+import Permissions from './Permissions.tsx'
+import { PAGES, pageAt } from './meta.ts'
+import { agents } from './sample.ts'
+import Security from './Security.tsx'
+import Setup from './Setup.tsx'
+import Tools from './Tools.tsx'
+
+const Faq = () => <section className="first"><div className="wrap narrow">{ASKED.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div></section>
+
+const VIEWS: Record<string, [title: string, lead: string, body: ComponentType]> = {
+  '/permissions/': ['Your agent asks. You decide.', 'Your agent works inside your AI app. Before signing in, sending or changing anything, a window opens on your computer and waits for your answer.', Permissions],
+  '/security/': ['You hold the only key.', 'Stored email and logins are locked with keys made from your wallet and your recovery code. We have neither.', Security],
+  '/tools/': ['17 tools. None of them reveal a password.', 'Valid plugs into your AI app as an MCP server, the standard way to give an AI new abilities. Your agent’s role decides which of these are switched on.', Tools],
+  '/faq/': ['Questions and answers', 'Still wondering about something? Start here.', Faq],
+}
+
+export default function App({ path }: { path: string }) {
+  const page = pageAt(path)
+  const [title, lead, Body] = VIEWS[page.path] ?? ['Page not found.', 'This page doesn’t exist. Pick another one above.', () => null]
+  const home = page.path === '/'
+  const start = page.path === '/start/'
+  const agent = toAgent('')
+  const [known, setKnown] = useState(false)
+  useEffect(() => setKnown(agents().length > 0), []) // Only the browser knows, so not in the built page.
+  return (
+    <>
+      <div className="hero">
+        <Field agent={agent} quiet={start} />
+        <div className="wrap">
+          <header>
+            <Brand />
+            <nav aria-label="Main">{PAGES.filter((p) => p.nav).map((p) => <a key={p.path} href={p.path} aria-current={p === page ? 'page' : undefined}>{p.nav}</a>)}</nav>
+            {known ? <a className="btn" href="/dashboard/">Dashboard</a> : <a className="btn" href="/start/">Sign in</a>}
+          </header>
+          {home ? <Hero /> : start ? <Setup /> : <div className="top"><h1>{title}</h1><p className="lead">{lead}</p></div>}
+        </div>
+      </div>
+      <main>{home ? <Home /> : !start && <Body />}</main>
+      {!start && (
+        <div className="close">
+          <Field agent={agent} />
+          <div className="wrap"><h2>Give your agent a name.</h2><a className="btn" href="/start/">Get started</a></div>
+        </div>
+      )}
+      <footer>
+        <div className="wrap">
+          <div><Brand /><p>An ID for AI agents: a name, an email address, saved logins and 2FA codes. The ID belongs to your wallet, and you approve what your agent does.</p></div>
+          <nav aria-label="Footer">{PAGES.map((p) => <a key={p.path} href={p.path}>{p.nav || (p.path === '/' ? 'Home' : 'Sign in')}</a>)}</nav>
+          <small>© 2026 Valid. Released under the MIT License.</small>
+        </div>
+      </footer>
+    </>
+  )
+}

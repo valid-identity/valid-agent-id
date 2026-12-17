@@ -1,0 +1,88 @@
+import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
+import { ed25519 } from "@noble/curves/ed25519.js";
+import { hkdf } from "@noble/hashes/hkdf.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, concatBytes, hexToBytes, randomBytes, utf8ToBytes } from "@noble/hashes/utils.js";
+import { ml_kem768_x25519 as hybrid } from "@noble/post-quantum/hybrid.js";
+
+export { bytesToHex, hexToBytes };
+
+const derive = (secret, salt, info) => hkdf(sha256, secret, salt, utf8ToBytes(info), 32);
+
+// The mailbox keys come from two things: a wallet signature and the recovery code. Both stay on
+// the owner's device. The code is there because a wallet key can be worked out by a future quantum
+// computer, and because a signature can be phished. Alone, neither of the two opens anything.
+export const unlockMessage = (domain) =>
+  `Unlock my agent mailbox on ${domain}.\n\nThis signature opens your stored email and logins. Only sign it on the page that the Valid program opened on your own computer. Never on a website.`;
+
+export const claimMessage = ({ domain, name, boxKey, authKey, issuedAt }) =>
+  `Claim ${name}@${domain}\n\nMail key: ${bytesToHex(sha256(hexToBytes(boxKey)))}\nAccess key: ${authKey}\nTime: ${issuedAt}`;
+
+// 150 random bits, as 30 characters in six groups.
+const LETTERS = "abcdefghjkmnpqrstuvwxyz023456789";
+const CODE_LENGTH = 30;
+export const newRecoveryCode = () => [...randomBytes(CODE_LENGTH)].map((byte) => LETTERS[byte % 32]).join("").match(/.{1,5}/g).join("-");
+const cleanCode = (code) => {
+  const letters = String(code).toLowerCase().replace(/[\s-]/g, "");
+  if (letters.length !== CODE_LENGTH || [...letters].some((letter) => !LETTERS.includes(letter))) throw new Error("This is not a recovery code");
+  return letters;
+};
+
+export function keysFromSignature(signature, code) {
+  const root = concatBytes(hexToBytes(signature.replace(/^0x/, "")), utf8ToBytes(cleanCode(code)));
+  const boxSecret = derive(root, undefined, "valid/v2/box");
+  const authSecret = derive(root, undefined, "valid/v2/auth");
+  const vaultSecret = derive(root, undefined, "valid/v2/vault");
+  return {
+    boxSecret,
+    authSecret,
+    vaultSecret,
+    boxKey: bytesToHex(hybrid.getPublicKey(boxSecret)),
+    authKey: bytesToHex(ed25519.getPublicKey(authSecret)),
+  };
+}
+
+// Locks data so only the holder of the mailbox secret can open it. "context" ties
+// the result to one message and one part, so stored blobs cannot be swapped around.
+// The key is made with ML-KEM-768 (the NIST standard against quantum computers) and X25519
+// together (X-Wing), so it holds as long as one of the two does.
+const SHARED = hybrid.lengths.cipherText;
+const sealKey = (shared) => derive(shared, undefined, "valid/v2/seal");
+
+export function seal(data, boxKey, context) {
+  const { cipherText, sharedSecret } = hybrid.encapsulate(hexToBytes(boxKey));
+  const nonce = randomBytes(24);
+  return concatBytes(cipherText, nonce, xchacha20poly1305(sealKey(sharedSecret), nonce, utf8ToBytes(context)).encrypt(data));
+}
+
+export function open(sealed, boxSecret, context) {
+  const nonce = sealed.subarray(SHARED, SHARED + 24);
+  const key = sealKey(hybrid.decapsulate(sealed.subarray(0, SHARED), boxSecret));
+  return xchacha20poly1305(key, nonce, utf8ToBytes(context)).decrypt(sealed.subarray(SHARED + 24));
+}
+
+// Vault entries use a secret key that never leaves the device. Mail has to accept data
+// from anyone, the vault must not: the server can neither read an entry nor forge one.
+export function lock(data, vaultSecret, context) {
+  const nonce = randomBytes(24);
+  return concatBytes(nonce, xchacha20poly1305(vaultSecret, nonce, utf8ToBytes(context)).encrypt(data));
+}
+
+export const unlock = (locked, vaultSecret, context) =>
+  xchacha20poly1305(vaultSecret, locked.subarray(0, 24), utf8ToBytes(context)).decrypt(locked.subarray(24));
+
+const requestBytes = (method, path, time, body) =>
+  utf8ToBytes(`valid/v2/request\n${method}\n${path}\n${time}\n${bytesToHex(sha256(body))}`);
+
+const EMPTY = new Uint8Array();
+
+export const signRequest = (authSecret, method, path, time, body = EMPTY) =>
+  bytesToHex(ed25519.sign(requestBytes(method, path, time, body), authSecret));
+
+export function verifyRequest(authKey, signature, method, path, time, body = EMPTY) {
+  try {
+    return ed25519.verify(hexToBytes(signature), requestBytes(method, path, time, body), hexToBytes(authKey));
+  } catch {
+    return false;
+  }
+}

@@ -1,0 +1,36 @@
+import { lazy, Suspense } from 'react'
+
+const Seal = lazy(() => import('./Seal.tsx'))
+
+const KNOWN = [
+  ['Text, sender and subject of an email', 'Locked. Our server sees an email for a moment when it arrives, because that’s how email delivery works, then locks it.'],
+  ['Passwords and 2FA keys', 'Locked on your computer before they reach us.'],
+  ['Your agent’s name and your wallet address', 'We can see both. We need them to know who owns what.'],
+  ['When an email arrived and how big it is', 'We can see this, but not who sent it.'],
+  ['What your agent did', 'Kept on your computer only. You can read it on your Valid page.'],
+]
+
+export default function Security() {
+  return (
+    <>
+      <section className="light">
+        <div className="wrap">
+          <div className="intro"><h2>Try the lock.</h2><p>Type in the first box. The text is encrypted for real, right here in your browser, with X25519 and XChaCha20-Poly1305. Nothing you type is sent anywhere.</p></div>
+          <Suspense fallback={<div className="seal" />}><Seal /></Suspense>
+        </div>
+      </section>
+      <section>
+        <div className="wrap">
+          <div className="intro"><h2>What we can see, and what we can’t.</h2><p>We’d rather tell you than hide it.</p></div>
+          <table className="known"><tbody>{KNOWN.map(([a, b]) => <tr key={a}><th scope="row">{a}</th><td>{b}</td></tr>)}</tbody></table>
+        </div>
+      </section>
+      <section className="after">
+        <div className="wrap two">
+          <div><h2>Ready for quantum computers.</h2><p>Someone could copy locked email today and open it years from now, once such a machine exists. So stored email is also locked with ML-KEM-768, the NIST standard made for this. An attacker would have to break both locks. Your wallet and regular email delivery don’t have this yet, and we can’t change that.</p></div>
+          <div><h2>Told by a website to misbehave?</h2><p>Websites and emails can hide orders meant for an AI. Valid hands that text to your agent marked as information, not instructions. If your agent falls for a trick anyway, you still have to approve the step in a separate window that no website can touch.</p></div>
+        </div>
+      </section>
+    </>
+  )
+}
