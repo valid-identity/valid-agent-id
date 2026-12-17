@@ -227,6 +227,7 @@ async function fillLogin(page, login) {
   }
 }
 
+const CODE_MARGIN = 5; // Seconds
 async function enterLogin(page, login) {
   const { url, username, password, twoFactorKey } = login;
   const { origin } = new URL(url);
@@ -242,6 +243,9 @@ async function enterLogin(page, login) {
   if (await shows(page, "code")) {
     if (!twoFactorKey) return "needs a code"; // Often one that the site sends by email, which the AI can read.
     before = path();
+    // A code that changes while it is on its way is refused by strict sites, so then the next one is used.
+    const { secondsLeft } = totp(twoFactorKey);
+    if (secondsLeft <= CODE_MARGIN) await page.waitForTimeout(secondsLeft * 1000);
     const { code } = totp(twoFactorKey);
     login.codes = [...(login.codes ?? []), code];
     await submit(page, await type(page, "code", code, origin), "code");
