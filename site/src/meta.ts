@@ -2,10 +2,10 @@ import { ORIGIN } from './agent.ts'
 import { ASKED } from './asked.ts'
 
 export const PAGES = [
-  { path: '/', nav: '', title: 'Valid: an ID for your AI agent', description: 'Give your AI agent an email address, logins and 2FA codes that are separate from yours. You approve every sign-in. Works with Claude, Codex, Cursor and other MCP apps.' },
+  { path: '/', nav: '', title: 'Valid: an ID for your AI agent', description: 'Give your AI agent a separate email address, logins, 2FA codes and memory. You approve every sign-in. Works with Claude, Codex, Cursor and other MCP apps.' },
   { path: '/permissions/', nav: 'Permissions', title: 'Valid permissions: your AI agent asks, you decide', description: 'See one sign-in step by step, and what each role lets an AI agent do. Pick Assistant, Researcher, Support or Shopper, or set up a role of your own.' },
-  { path: '/security/', nav: 'Security', title: 'Valid security: how your agent’s email and logins are locked', description: 'See what Valid stores, what we can read and what we can’t. Try the encryption in your browser, with X25519 and ML-KEM-768.' },
-  { path: '/tools/', nav: 'Tools', title: 'The 17 MCP tools your AI agent gets from Valid', description: 'Every tool an agent can use through Valid: email, logins, 2FA sign-in, new accounts and websites. No tool reveals a password.' },
+  { path: '/security/', nav: 'Security', title: 'Valid security: how your agent’s email and memory are locked', description: 'See what Valid stores, what we can read and what we can’t. Try the encryption in your browser, with X25519 and ML-KEM-768.' },
+  { path: '/tools/', nav: 'Tools', title: 'The 19 MCP tools your AI agent gets from Valid', description: 'Every tool an agent can use through Valid: email, logins, 2FA sign-in, memory, new accounts and websites. No tool reveals a password.' },
   { path: '/faq/', nav: 'FAQ', title: 'Valid FAQ: AI apps, roles, wallets and price', description: 'Answers about supported AI apps, custom roles, wallets, recovery codes, email, your own domain and what happens on a new computer.' },
   { path: '/start/', nav: '', title: 'Sign in to Valid and set up your AI agent', description: 'Sign in with your wallet, name your agent, choose the access and save a recovery code. Then connect Claude, Codex, Cursor or another AI app.' },
 ]

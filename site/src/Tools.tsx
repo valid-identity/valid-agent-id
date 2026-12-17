@@ -15,6 +15,8 @@ const TOOLS = [
   ['fill', 'Fills in a field or picks from a list', 'the page. Passwords and card details are yours to type'],
   ['go_back', 'Returns to the previous page', 'that page'],
   ['close_site', 'Closes the site', 'closed'],
+  ['recall', 'Looks in memory for notes from earlier chats', 'the notes, with who saved them and when'],
+  ['remember', 'Saves a short note for later chats', 'saved. Only you can delete notes'],
   ['delete_login', 'Removes a saved account, after you click Delete', 'deleted, or canceled'],
 ]
 
