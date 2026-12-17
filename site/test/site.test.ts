@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { seeded, toAgent } from '../src/agent.ts'
 import { newKey, open, seal } from '../src/seal.ts'
@@ -34,4 +35,10 @@ test('every page has text, a title and a description of its own, and never says 
     assert.match(head('/faq/'), /"@type":"FAQPage"/)
     assert.match(head('/nothing'), /noindex/)
   } finally { await vite.close() }
+})
+
+// Without this mark, Cloudflare swaps every address in the text for "[email protected]".
+test('the page is marked so Cloudflare keeps email addresses readable', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+  assert.match(html, /<!--email_off-->\s*<div id="root">[\s\S]*<\/div>\s*<!--\/email_off-->/)
 })
