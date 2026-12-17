@@ -47,6 +47,10 @@ export function keysFromSignature(signature, code) {
   };
 }
 
+// Locks the keys on the owner's computer. Made from the same wallet signature, which is never stored, so a
+// program that finds the locked keys can't open them.
+export const deviceKey = (signature) => derive(hexToBytes(signature.replace(/^0x/, "")), undefined, "valid/v2/device");
+
 // Locks data so only the holder of the mailbox secret can open it. "context" ties
 // the result to one message and one part, so stored blobs cannot be swapped around.
 // The key is made with ML-KEM-768 (the NIST standard against quantum computers) and X25519

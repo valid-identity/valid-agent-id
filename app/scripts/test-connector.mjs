@@ -18,4 +18,5 @@ const browser = createBrowser({
   },
   onOpen: (page) => page.getByLabel(/agree to the terms/i).check({ timeout: 2_000 }).catch(() => {}),
 });
-serve(loadMailbox(process.env.MAILBOX_FILE), browser, { paused: () => false, job, note() {} });
+const stop = serve(loadMailbox(process.env.MAILBOX_FILE), browser, { paused: () => false, locked: () => false, job, note() {}, met() {} }, process.stdin, process.stdout, () => process.exit(0));
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, stop);

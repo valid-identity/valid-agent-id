@@ -10,7 +10,7 @@ import { DOMAIN, SERVER } from "../src/place.mjs";
 import { connectFor } from "./connect.mjs";
 import { SafeError } from "./browser.mjs";
 import { addLogin, deleteEmails, deleteLogin, deleteNote, downloadAttachment, isMine, listEmails, listLogins, MAX_NOTE, ownAddress, readEmail, recall, remember } from "./client.mjs";
-import { createDesk, forgetMailbox, listAgents, readMailbox, saveMailbox, unfinishedPayment } from "./home.mjs";
+import { createDesk, forgetMailbox, listAgents, lockedMailbox, lockMailbox, saveMailbox, unfinishedPayment, unlockMailbox } from "./home.mjs";
 import { ABILITIES, cleanJob, ROLES, STEPS } from "./jobs.mjs";
 
 const MAX_BODY = 64 * 1024;
@@ -36,20 +36,37 @@ async function bodyOf(request) {
 }
 const text = (value, name, max = 1000) => { if (typeof value !== "string" || !value.trim() || value.length > max) throw new SafeError(`${name} is missing or too long`); return value.trim(); };
 
-export async function startPage({ port = 0 } = {}) {
-  const mailboxes = new Map(listAgents().map((address) => [address, readMailbox(address)]));
+// All agents of this computer, locked until their owner signs. The page and the AI apps share these.
+export const allAgents = () => new Map(listAgents().map((address) => [address, lockedMailbox(address)]));
+
+export async function startPage({ mailboxes = allAgents(), onUnlock = () => {} } = {}) {
+  // Who signed with their wallet, and which agents that opened for them. The pass below keeps websites out, but a
+  // program on this computer could find it. So without a signature the page shows and does nothing for an agent.
+  const sessions = new Map();
+  const removed = new Map(); // An AI app can still hold on to one of these, and goes on when the owner brings it back.
   let pending; // The keys of an address that is not claimed yet.
   const pass = bytesToHex(randomBytes(32));
-  const needed = (agent) => { if (!mailboxes.has(agent)) throw new SafeError("This agent is no longer on this computer. Reload the page"); return mailboxes.get(agent); };
+  const needed = (agent) => { if (!mailboxes.has(agent)) throw new SafeError("This agent is locked or no longer on this computer. Reload the page"); return mailboxes.get(agent); };
   const jobIn = (job) => { const clean = cleanJob(job); if (!clean) throw new SafeError("Give the role a name of up to 24 letters and numbers"); return clean; };
   // The owner is the one clicking here, so nothing has to be asked again.
   const owner = { askToDelete: async () => true, askToDeleteEmails: async () => true };
 
-  function keep(setup) {
+  // Opens every agent that this wallet owns here, and adds them to the session.
+  function signIn(signature, known) {
+    const mine = [...mailboxes.values()].filter((mailbox) => unlockMailbox(mailbox, signature));
+    if (!mine.length) throw new SafeError("This wallet doesn't own an agent on this computer. Choose another wallet");
+    const session = sessions.has(known) ? known : bytesToHex(randomBytes(32));
+    const all = sessions.get(session) ?? new Set();
+    for (const mailbox of mine) { all.add(mailbox.address); onUnlock(mailbox); }
+    sessions.set(session, all);
+    return session;
+  }
+
+  function keep(setup, session) {
     saveMailbox(setup);
-    mailboxes.set(setup.address, readMailbox(setup.address));
+    mailboxes.set(setup.address, Object.assign(removed.get(setup.address) ?? {}, lockedMailbox(setup.address)));
     pending = undefined;
-    return { address: setup.address };
+    return { address: setup.address, session: signIn(setup.signature, session) };
   }
 
   async function post(path, body) {
@@ -71,34 +88,39 @@ export async function startPage({ port = 0 } = {}) {
   const about = (mailbox) => { const desk = createDesk(mailbox); return { name: mailbox.name, address: mailbox.address, job: desk.job(), paused: desk.paused(), connectedAt: desk.metAt(), connect: connectFor(mailbox) }; };
 
   const actions = {
-    "GET state": () => ({ domain: DOMAIN, unlock: unlockMessage(DOMAIN), steps: STEPS, roles: ROLES, abilities: ABILITIES, free: FREE_AGENTS, agents: [...mailboxes.values()].map(about) }),
+    "GET state": (body, query, agent, session) => {
+      const mine = [...mailboxes.values()].filter(({ address }) => sessions.get(session)?.has(address));
+      return { domain: DOMAIN, unlock: unlockMessage(DOMAIN), steps: STEPS, roles: ROLES, abilities: ABILITIES, free: FREE_AGENTS, agents: mine.map(about), locked: mailboxes.size - mine.length };
+    },
+    "POST unlock": ({ signature }, query, agent, session) => ({ session: signIn(text(signature, "The signature"), session) }),
+    "POST lock": () => { sessions.clear(); for (const mailbox of mailboxes.values()) lockMailbox(mailbox); return {}; },
 
     // The first signature and the recovery code make the keys. Both stay here. With a code, the owner is
     // back on a new computer. Without one it is a new address, with a new code.
-    "POST setup/keys": async ({ name, wallet, signature, code, job }) => {
+    "POST setup/keys": async ({ name, wallet, signature, code, job }, query, agent, session) => {
       const back = typeof code === "string" && code.trim() !== "";
       const used = back ? code.trim() : newRecoveryCode();
       let keys;
       try { keys = keysFromSignature(text(signature, "The signature"), used); } catch { throw new SafeError("This is not a recovery code. It has 30 letters and numbers"); }
-      const setup = { server: SERVER, name: text(name, "The name", 30).toLowerCase(), job: jobIn(job), code: used, ...keys };
+      const setup = { server: SERVER, name: text(name, "The name", 30).toLowerCase(), job: jobIn(job), code: used, signature, ...keys };
       setup.address = `${setup.name}@${DOMAIN}`;
       if (mailboxes.has(setup.address)) throw new SafeError(`${setup.address} is already on this computer`);
       if (back) {
-        if (await isMine(setup)) return keep(setup);
+        if (await isMine(setup)) return keep(setup, session);
         throw new SafeError("This name, wallet and recovery code do not belong together");
       }
       pending = { ...setup, wallet: text(wallet, "The wallet", 60), issuedAt: Date.now() };
       return { claim: claimMessage({ domain: DOMAIN, ...pending }) };
     },
     // Answers with "pay" when the free agents of this wallet are used up. Nothing is claimed then.
-    "POST setup/claim": async ({ signature }) => {
+    "POST setup/claim": async ({ signature }, query, agent, session) => {
       if (!pending) throw new SafeError("Start again with the name");
       const { name, boxKey, authKey, issuedAt, wallet } = pending;
       await settlePayment();
       const { address, pay, error } = await post("/claim", { name, boxKey, authKey, issuedAt, wallet, signature: text(signature, "The signature") });
       if (pay) return { pay };
       if (!address) throw new SafeError(error ?? "The server did not answer");
-      return keep({ ...pending, address });
+      return keep({ ...pending, address }, session);
     },
     "POST setup/paid": async ({ tx }) => {
       if (tx !== undefined) unfinishedPayment.keep(text(tx, "The payment", 66));
@@ -130,6 +152,8 @@ export async function startPage({ port = 0 } = {}) {
     "POST forget": ({ address }, query, agent) => {
       if (needed(agent).address !== address) throw new SafeError("Type the full address to remove it");
       forgetMailbox(address);
+      lockMailbox(mailboxes.get(address));
+      removed.set(address, mailboxes.get(address));
       mailboxes.delete(address);
       return {};
     },
@@ -147,7 +171,9 @@ export async function startPage({ port = 0 } = {}) {
     const action = name.startsWith("api/") && Object.hasOwn(actions, `${request.method} ${name.slice(4)}`) && actions[`${request.method} ${name.slice(4)}`];
     if (request.headers["x-valid"] !== pass || !action) return answer(action ? 403 : 404, "");
     try {
-      const result = await action(request.method === "POST" ? await bodyOf(request) : {}, url.searchParams, request.headers["x-agent"]);
+      const { "x-agent": agent, "x-session": session } = request.headers;
+      const allowed = sessions.get(session)?.has(agent) ? agent : undefined;
+      const result = await action(request.method === "POST" ? await bodyOf(request) : {}, url.searchParams, allowed, session);
       if (result instanceof Uint8Array) return answer(200, result, { "content-type": "application/octet-stream" });
       answer(200, JSON.stringify(result), { "content-type": TYPES.js.replace("text/javascript", "application/json") });
     } catch (error) {
@@ -155,7 +181,7 @@ export async function startPage({ port = 0 } = {}) {
       answer(400, JSON.stringify({ error: error instanceof SafeError ? error.message : "That did not work. Try again" }), { "content-type": "application/json" });
     }
   });
-  await new Promise((resolve, reject) => server.once("error", reject).listen(port, "127.0.0.1", resolve));
+  await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
   const origin = `http://localhost:${server.address().port}`;
-  return { origin, pass, url: `${origin}/#${pass}`, close: () => { server.closeAllConnections(); server.close(); } };
+  return { origin, pass, url: `${origin}/#${pass}`, signIn, close: () => { server.closeAllConnections(); server.close(); } };
 }

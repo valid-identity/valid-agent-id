@@ -1,5 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/server";
-import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { serveStdio, StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod";
 import { SafeError } from "./browser.mjs";
 import { introduce, jobOf } from "./jobs.mjs";
@@ -33,14 +33,18 @@ const ABOUT = {
 };
 const MAX_ABOUT = 300;
 const PAUSED = "Your owner has stopped you for now. Only they can let you work again, on their Valid page. Tell them this and do nothing else here.";
+const LOCKED = "Valid is locked on this computer. Ask your owner to unlock it with their wallet, on the Valid page that just opened in their browser. Then try again. Only they can do this.";
 
 const readOnly = { readOnlyHint: true, openWorldHint: true };
 
-const NO_DESK = { paused: () => false, job: () => undefined, note() {}, met() {} };
+const NO_DESK = { paused: () => false, locked: () => false, job: () => undefined, note() {}, met() {} };
 
 export function createServer(owner, browser, desk = NO_DESK) {
-  const checkStopped = () => { if (desk.paused()) throw new SafeError(PAUSED); };
-  const mailbox = { ...owner, checkStopped };
+  const checkStopped = () => {
+    if (desk.paused()) throw new SafeError(PAUSED);
+    if (desk.locked()) { desk.askToUnlock(); throw new SafeError(LOCKED); }
+  };
+  const mailbox = Object.create(owner, { checkStopped: { value: checkStopped } }); // The keys come and go in "owner".
   const ref = z.string().max(20).describe("The ref of the item, such as e12, from the latest page");
   const job = () => jobOf(desk.job());
   const first = job();
@@ -176,19 +180,16 @@ export function createServer(owner, browser, desk = NO_DESK) {
   return server;
 }
 
-// Runs until the AI app goes away, then closes the sign-in window too. Without this the
-// connector and its Chrome would stay behind after the app quits.
-export function serve(mailbox, browser, desk = NO_DESK) {
-  let stopping = false;
-  const stop = async () => {
-    if (stopping) return;
-    stopping = true;
-    await browser.close().catch(() => {});
-    process.exit(0);
-  };
-  process.stdin.once("end", stop).once("close", stop);
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, stop);
+// Answers one AI app until it goes away, then closes the sign-in window too. Without this the window would stay
+// behind after the app quits.
+export function serve(mailbox, browser, desk, input, output, onEnd = () => {}) {
   // Stop also closes the site and any question window that is open at that moment.
-  setInterval(() => { if (desk.paused()) browser.close().catch(() => {}); }, 500).unref();
-  serveStdio(() => createServer(mailbox, browser, desk));
+  const watch = setInterval(() => { if (desk.paused() || desk.locked()) browser.close().catch(() => {}); }, 500);
+  watch.unref();
+  let stopping;
+  const stop = () => (stopping ??= (async () => { clearInterval(watch); await browser.close().catch(() => {}); onEnd(); })());
+  input.once("end", stop).once("close", stop);
+  serveStdio(() => createServer(mailbox, browser, desk), { transport: new StdioServerTransport(input, output) });
+  input.resume(); // The first line was read before this, and a paused connection stays silent.
+  return stop;
 }
