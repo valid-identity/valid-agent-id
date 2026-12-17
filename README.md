@@ -2,11 +2,13 @@
 
 An ID for your AI agent: an email address, logins, 2FA codes and memory that are separate from yours.
 
+[Website](https://valididentity.pro) · [How to start](https://valididentity.pro/start/) · [Security](https://valididentity.pro/security/)
+
 ![A Valid card for an agent named Nova](site/public/share.png)
 
 Your agent signs up, signs in and answers email without touching your accounts. You own the ID with your wallet, choose what the agent can do, and approve every sign-in in a separate window that websites can't touch.
 
-**Status:** not open to the public yet. Everything below runs on your own computer with test data.
+**Status:** the website is live. The program is not open to the public yet, so everything below runs on your own computer with test data.
 
 ## What's in here
 
@@ -60,7 +62,7 @@ The demo prints the address of the page.
 
 The server can see the agent's name, the wallet address, the last day the agent was used, how many logins and notes there are, and when an email arrived and how big it is. `/stats` on the server shows three totals to everyone: wallets, agents, and agents used this week.
 
-The encryption code is in `app/src/crypto.mjs`. It uses the [noble](https://paulmillr.com/noble/) libraries and has not been audited by an outside firm.
+The encryption code is in `app/src/crypto.mjs`. It uses the [noble](https://paulmillr.com/noble/) libraries and has not been audited by an outside firm. Found a problem? See [SECURITY.md](SECURITY.md).
 
 ## Tests
 
@@ -69,6 +71,8 @@ npm test              # in site/ and in app/
 npm run check         # in app/, needs "npm run dev" in another terminal
 npm run check:page    # in app/, clicks through the whole page in Chrome
 ```
+
+GitHub runs `npm test` for both folders on every pull request.
 
 ## License
 
