@@ -22,7 +22,7 @@ The dashboard on the website shows the same page as the program, filled with sam
 
 ## Run it
 
-You need Node 22 or newer and Google Chrome.
+You need Node 22.14 or newer and Google Chrome.
 
 The website:
 
@@ -50,13 +50,14 @@ cd app
 npm run demo
 ```
 
-The demo prints the address of the page.
+It opens on http://localhost:4361.
 
 ## What gets locked
 
 - Stored email is encrypted with ML-KEM-768 and X25519. The server sees an email for a moment when it arrives, then locks it.
 - Logins and 2FA keys are encrypted on your computer before they are sent.
 - Notes in the agent's memory are encrypted the same way. Only the owner can delete one.
+- The keys are stored locked on your computer, and only your wallet opens them. Your AI app never holds them: a separate Valid program does the work. After a restart, you sign once to unlock it.
 - Every request is signed with ML-DSA-44 and Ed25519. The server checks both.
 - The keys come from a wallet signature plus a recovery code. Lose both the code and the computer, and nobody can open that agent's email, logins or notes again.
 
