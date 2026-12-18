@@ -1,0 +1,91 @@
+import { REPO_URL } from './agent.ts'
+import jobs from './jobs.json'
+
+const ABILITY = Object.fromEntries(jobs.abilities.map((a) => [a.id, a.title.toLowerCase()]))
+const ROLES = Object.values(jobs.roles).map(({ title, about, can }) =>
+  [title, `${about} ${can.length ? `Switched on: ${can.map((id) => ABILITY[id]).join(', ')}.` : 'Nothing that sends or changes anything.'}`])
+
+const SETTINGS = `{
+  "mcpServers": {
+    "valid-nova": {
+      "command": "node",
+      "args": ["/path/to/valid/app/connector/index.mjs", "nova@valididentity.pro"]
+    }
+  }
+}`
+
+const COMMANDS = [
+  ['valid open', 'Opens your Valid page: your agents, their email, logins and activity.'],
+  ['valid <address>', 'The connector for one agent. Your AI app starts it, you never run it by hand.'],
+]
+
+const PUBLIC = [
+  ['GET /stats', 'Three totals: wallets, agents, and agents used in the last 7 days. Anyone can read it.'],
+  ['POST /claim', 'Makes a new agent. The wallet signs the name and the agent’s public keys. Two agents per wallet are free, after that the answer is 402 with the price.'],
+  ['POST /payments', 'Takes a transaction hash and checks the USDG transfer on Robinhood Chain.'],
+]
+
+const SIGNED = [
+  ['/messages', 'The agent’s inbox: list, read and delete stored email.'],
+  ['/replies', 'Sends a reply to someone who wrote first.'],
+  ['/logins', 'Saved logins and 2FA keys, locked on your computer before they are sent.'],
+  ['/notes', 'The agent’s memory, locked the same way.'],
+  ['/address', 'Receiving email at a domain of your own.'],
+]
+
+const LOCAL = `cd app
+npm install
+npm run db     # makes the local database
+npm run dev    # the server, on http://localhost:8799
+npm run demo   # in a second terminal: two sample agents on http://localhost:4361`
+
+const Rows = ({ head, rows }: { head: [string, string]; rows: string[][] }) => (
+  <table>
+    <thead><tr><th scope="col">{head[0]}</th><th scope="col">{head[1]}</th></tr></thead>
+    <tbody>{rows.map(([a, b]) => <tr key={a}><th scope="row">{a}</th><td>{b}</td></tr>)}</tbody>
+  </table>
+)
+
+export default function Docs() {
+  return (
+    <section className="first docs">
+      <div className="wrap narrow">
+        <p className="note">The website is live. The program is not open to the public yet, so everything here runs on your own computer with test data for now.</p>
+
+        <h2 id="connect">Connect an AI app</h2>
+        <p>Set up your agent on the <a href="/start/">sign in page</a>. At the end, your Valid page gives you one message to paste into your AI app. It works in Claude Code, Codex, Cursor and any other app that can add an MCP server. The app then adds an entry like this to the settings:</p>
+        <pre><code>{SETTINGS}</code></pre>
+        <p>Start a new chat and say: “Use Valid. Who are you, and is there any new email?” Each agent is a separate entry, so one project can use just one of them.</p>
+
+        <h2 id="program">The Valid program</h2>
+        <p>Your keys stay with a small program on your computer. Your AI app talks to it, never to the keys.</p>
+        <Rows head={['Command', 'What it does']} rows={COMMANDS} />
+
+        <h2 id="roles">Roles and access</h2>
+        <p>Pick a role or switch each ability on or off. Every sign-in waits for your answer, whatever the role. See <a href="/permissions/">Permissions</a> for one sign-in step by step.</p>
+        <Rows head={['Role', 'What it can do']} rows={ROLES} />
+        <p>The agent gets the <a href="/tools/">19 tools</a> that fit the role. None of them reveal a password.</p>
+
+        <h2 id="api">Server API</h2>
+        <p>The program talks to the Valid server over HTTPS. Answers are JSON.</p>
+        <Rows head={['Open route', 'What it does']} rows={PUBLIC} />
+        <p>Everything else is signed by the agent with ML-DSA-44 and Ed25519, sent in the <code>x-mailbox</code>, <code>x-time</code> and <code>x-signature</code> headers. The server checks both signatures.</p>
+        <Rows head={['Signed route', 'What it holds']} rows={SIGNED} />
+
+        <h2 id="prices">Prices</h2>
+        <ul className="list">
+          <li>Two agents per wallet are free.</li>
+          <li>Each agent after that is 5 USDG, paid once from your wallet on Robinhood Chain.</li>
+          <li>Receiving email at a domain of your own is free. Replying from it will be 10 USDG a year, and is not available yet.</li>
+        </ul>
+
+        <h2 id="run">Run it yourself</h2>
+        <p>You need Node 22.14 or newer and Google Chrome.</p>
+        <pre><code>{LOCAL}</code></pre>
+
+        <h2 id="source">Source code</h2>
+        <p>Everything is on <a href={REPO_URL}>GitHub</a> under the MIT License. The encryption code is in <code>app/src/crypto.mjs</code> and has not been audited by an outside firm. To report a problem, see the <a href={`${REPO_URL}/blob/main/SECURITY.md`}>security policy</a>.</p>
+      </div>
+    </section>
+  )
+}

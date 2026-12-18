@@ -2,6 +2,7 @@ import { useEffect, useState, type ComponentType } from 'react'
 import { toAgent } from './agent.ts'
 import { ASKED } from './asked.ts'
 import { Brand, Social } from './Brand.tsx'
+import Docs from './Docs.tsx'
 import Field from './Field.tsx'
 import Home, { Hero } from './Home.tsx'
 import Permissions from './Permissions.tsx'
@@ -17,6 +18,7 @@ const VIEWS: Record<string, [title: string, lead: string, body: ComponentType]> 
   '/permissions/': ['Your agent asks. You decide.', 'Your agent works inside your AI app. Before signing in, sending or changing anything, a window opens on your computer and waits for your answer.', Permissions],
   '/security/': ['You hold the only key.', 'Stored email, logins and memory are locked with keys made from your wallet and your recovery code. We have neither.', Security],
   '/tools/': ['19 tools. None of them reveal a password.', 'Valid plugs into your AI app as an MCP server, the standard way to give an AI new abilities. Your agent’s role decides which of these are switched on.', Tools],
+  '/docs/': ['Docs', 'Connect an AI app, pick a role, and see what the program sends to the server.', Docs],
   '/faq/': ['Questions and answers', 'Still wondering about something? Start here.', Faq],
 }
 
