@@ -57,7 +57,9 @@ function world(vars = {}) {
     await worker.email({ to: `${to}@${env.MAIL_DOMAIN}`, from: forwardedBy ?? from, headers: new Headers(lines), raw, rawSize: raw.length, setReject: (why) => { refused = why; } }, env);
     return refused;
   }
-  return { env, db, sent, claim, receive, request };
+  // A pack the wallet paid for, without the chain.
+  const packFor = (account, agents = 1) => db.prepare("INSERT INTO payments (tx, wallet, kind, agents, paid_at) VALUES (?, ?, 'agent', ?, 0)").run(`0x${crypto.randomUUID()}`, account.address.toLowerCase(), agents);
+  return { env, db, sent, claim, receive, request, packFor };
 }
 
 test("a reply only goes to the proven sender, never to a Reply-To", async () => {
@@ -171,33 +173,42 @@ test("a real transfer counts for the wallet that paid, and nothing that only loo
   assert.equal(payerIn(change({ data: "0x4c4b40" }), { ...deal, price: "5" }), sender); // Exactly 5 USDG.
 });
 
-test("two agents per wallet are free, and each payment adds one", async (t) => {
+test("one agent per wallet is free, and each pack adds its agents", async (t) => {
   const account = privateKeyToAccount(generatePrivateKey());
   const topic = (address) => `0x${address.slice(2).toLowerCase().padStart(64, "0")}`;
-  const paidBy = (from) => ({ ...transfer, logs: transfer.logs.map((log) => ({ ...log, topics: [log.topics[0], topic(from), topic(receiver)], data: "0x4c4b40" })) });
+  const paidBy = (from, usdg) => ({ ...transfer, logs: transfer.logs.map((log) => ({ ...log, topics: [log.topics[0], topic(from), topic(receiver)], data: `0x${(usdg * 1e6).toString(16)}` })) });
   let receipt = null;
   let asked = 0;
   t.mock.method(globalThis, "fetch", async () => { asked += 1; if (receipt === "down") throw new Error("down"); return Response.json({ result: receipt }); });
-  const { claim, request, db } = world({ PAY_TO: receiver, RPC_URL: "http://chain", AGENT_PRICE: "5" });
+  const { claim, request, db } = world({ PAY_TO: receiver, RPC_URL: "http://chain" });
   const pay = async (tx) => { const text = JSON.stringify({ tx }); const r = await request("/payments", { method: "POST", body: text, headers: { "cf-connecting-ip": "203.0.113.5", "content-length": String(text.length) } }); return [r.status, (await r.json()).paid]; };
   const tx = (n) => `0x${String(n).repeat(64)}`;
+  const deal = { to: receiver, token: USDG, chain: 4663 };
 
-  for (const name of ["ali", "siti"]) assert.equal((await claim(name, { account })).status, 201);
-  const third = await claim("budi", { account });
-  assert.deepEqual([third.status, third.answer.pay], [402, { price: "5", to: receiver, token: USDG, chain: 4663 }]);
+  assert.equal((await claim("ali", { account })).status, 201);
+  const second = await claim("siti", { account });
+  assert.deepEqual([second.status, second.answer.packs, second.answer.hold], [402, [{ agents: 1, price: "3", ...deal }, { agents: 5, price: "10", ...deal }, { agents: 10, price: "15", ...deal }], undefined]);
   assert.equal((await claim("ali", { account })).status, 409); // Told before paying that the name is gone.
 
   assert.deepEqual(await pay(tx(1)), [202, false]);
   receipt = "down";
   assert.deepEqual(await pay(tx(1)), [503, undefined]);
-  receipt = paidBy(`0x${"9".repeat(40)}`);
+  receipt = paidBy(`0x${"9".repeat(40)}`, 3);
   assert.deepEqual(await pay(tx(2)), [200, true]); // Someone else's payment helps only them.
-  assert.equal((await claim("budi", { account })).status, 402);
-  receipt = paidBy(account.address);
+  assert.equal((await claim("siti", { account })).status, 402);
+  receipt = paidBy(account.address, 4);
+  assert.deepEqual(await pay(tx(3)), [400, undefined]); // No pack costs 4 USDG.
+  receipt = paidBy(account.address, 3);
   assert.deepEqual([await pay(tx(1)), await pay(tx(1))], [[200, true], [200, true]]);
-  const both = await Promise.all([claim("budi", { account }), claim("dewi", { account })]);
+  const both = await Promise.all([claim("siti", { account }), claim("dewi", { account })]);
   assert.deepEqual(both.map(({ status }) => status).sort(), [201, 402]);
-  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM payments").get().n, 2);
+
+  // A pack of 5 is five more, counted once however often it is reported.
+  receipt = paidBy(account.address, 10);
+  assert.deepEqual([await pay(tx(4)), await pay(tx(4))], [[200, true], [200, true]]);
+  const five = await Promise.all(["budi", "eka", "fajar", "gita", "hana", "indah"].map((name) => claim(name, { account })));
+  assert.deepEqual(five.map(({ status }) => status).sort(), [201, 201, 201, 201, 201, 402]);
+  assert.deepEqual(db.prepare("SELECT kind, agents FROM payments WHERE wallet = ? ORDER BY agents").all(account.address.toLowerCase()).map((row) => ({ ...row })), [{ kind: "agent", agents: 1 }, { kind: "agent", agents: 5 }]);
   assert.deepEqual([await pay("0x12"), await pay(`${tx(1)}0`)], [[400, undefined], [400, undefined]]);
   const before = asked;
   for (let i = 0; i < 110; i += 1) { receipt = null; await pay(`0x${i.toString(16).padStart(64, "0")}`); }
@@ -207,15 +218,15 @@ test("two agents per wallet are free, and each payment adds one", async (t) => {
 test("nobody is asked to pay while no wallet is set to receive it", async () => {
   const account = privateKeyToAccount(generatePrivateKey());
   const { claim, request } = world();
-  for (const name of ["ali", "siti"]) await claim(name, { account });
-  const third = await claim("budi", { account });
-  assert.deepEqual([third.status, third.answer.pay], [403, undefined]);
+  await claim("ali", { account });
+  const second = await claim("siti", { account });
+  assert.deepEqual([second.status, second.answer.packs], [403, undefined]);
   assert.equal((await request("/payments", { method: "POST", body: JSON.stringify({ tx: `0x${"1".repeat(64)}` }), headers: { "content-length": "78" } })).status, 404);
 });
 
 // A world with a fake Amazon, fake domain records and a fake chain. Everything else is the real Worker.
 function domainWorld(t) {
-  const w = world({ PAY_TO: receiver, RPC_URL: "http://chain", AGENT_PRICE: "5", DOMAIN_PRICE: "10", SES_KEY_ID: "key", SES_SECRET: "secret", SES_REGION: "eu-west-1" });
+  const w = world({ PAY_TO: receiver, RPC_URL: "http://chain", DOMAIN_PRICE: "12", SES_KEY_ID: "key", SES_SECRET: "secret", SES_REGION: "eu-west-1" });
   const net = { records: {}, signed: new Set(), identities: new Set(), sent: [], receipts: {}, down: false };
   t.mock.method(globalThis, "fetch", async (input, init) => {
     const request = new Request(input, init);
@@ -278,13 +289,13 @@ test("an own domain: free to receive, and to answer from it only with proof and 
   assert.equal((await ask(ali, "POST", "/check")).proven, true);
   assert.equal(await ali.reply(mail, from), 409);
   const bill = await ask(ali, "POST", "/pay");
-  assert.deepEqual([bill.status, bill.pay.price, bill.pay.from], [402, "10", account.address.toLowerCase()]);
+  assert.deepEqual([bill.status, bill.pay.price, bill.pay.from], [402, "12", account.address.toLowerCase()]);
 
-  assert.equal(await pays(account, 5), 200); // That buys an agent, not a year.
+  assert.equal(await pays(account, 3), 200); // That buys an agent, not a year.
   assert.equal((await ask(ali, "POST", "/pay")).status, 402);
-  assert.equal(await pays(wallet(), 10), 200); // Someone else's.
+  assert.equal(await pays(wallet(), 12), 200); // Someone else's.
   assert.equal((await ask(ali, "POST", "/pay")).status, 402);
-  assert.equal(await pays(account, 10), 200);
+  assert.equal(await pays(account, 12), 200);
   const done = await ask(ali, "POST", "/pay");
   assert.equal(done.canReply, true);
   assert.ok(Math.abs(done.paidUntil - Date.now() - 365 * 24 * 3600_000) < 10_000);
@@ -315,7 +326,7 @@ test("a domain with a new owner goes to the new owner, and the old one can no lo
   const mine = await ask(old, "PUT", "", { address: "hi@protela.com" });
   addRecords(mine);
   await ask(old, "POST", "/check");
-  await pays(before, 10);
+  await pays(before, 12);
   assert.equal((await ask(old, "POST", "/pay")).canReply, true);
   const next = await claim("next", { account: after });
   const theirs = await ask(next, "PUT", "", { address: "hi@protela.com" });
@@ -336,11 +347,11 @@ test("a paid year ends, can be renewed only near its end, and the rest keeps wor
   const ali = await claim("ali", { account, old: true });
   addRecords(await ask(ali, "PUT", "", { address: "admin@protela.com" }));
   await ask(ali, "POST", "/check");
-  await pays(account, 10);
+  await pays(account, 12);
   const { paidUntil } = await ask(ali, "POST", "/pay");
   const day = 24 * 3600_000;
   t.mock.timers.enable({ apis: ["Date"], now: paidUntil - 30 * day });
-  await pays(account, 10);
+  await pays(account, 12);
   assert.equal((await ask(ali, "POST", "/pay")).paidUntil, paidUntil + 365 * day); // No day is lost.
   t.mock.timers.setTime(paidUntil + 366 * day);
   await receive("ali", { To: "admin@protela.com" });
@@ -419,10 +430,11 @@ test("notes belong to one agent, and a full memory refuses new ones but keeps th
 });
 
 test("the public numbers count wallets, agents and who was used this week, and name nobody", async () => {
-  const { db, claim, request } = world();
+  const { db, claim, request, packFor } = world();
   const stats = async () => (await request("/stats")).json();
   assert.deepEqual(await stats(), { wallets: 0, agents: 0, activeThisWeek: 0 });
   const account = privateKeyToAccount(generatePrivateKey());
+  packFor(account);
   const nova = await claim("nova", { account });
   await claim("emma", { account });
   const mason = await claim("mason");
@@ -456,14 +468,15 @@ test("the owner's wallet registers an agent once, and the profile names the numb
   let receipt = null;
   let asked = 0;
   t.mock.method(globalThis, "fetch", async () => { asked += 1; if (receipt === "down") throw new Error("down"); return Response.json({ result: receipt }); });
-  const { claim, request } = world({ RPC_URL: "http://chain" });
+  const { claim, request, packFor } = world({ RPC_URL: "http://chain" });
+  packFor(account);
   const nova = await claim("nova", { account });
   const other = await claim("other", { account });
   const ask = async (agent, method, value) => { const r = await agent.call(method, "/identity", value); return { status: r.status, ...(await r.json()) }; };
   const profile = async (name) => { const r = await request(`/agents/${name}.json`); return { status: r.status, ...(await r.json()) }; };
 
   const before = await ask(nova, "GET");
-  assert.deepEqual(before, { status: 200, uri: "http://x/agents/nova.json", wallet: account.address.toLowerCase(), registry: REGISTRY, chain: 4663, agentId: null, open: true });
+  assert.deepEqual(before, { status: 200, uri: "http://x/agents/nova.json", wallet: account.address.toLowerCase(), registry: REGISTRY, chain: 4663, agentId: null, open: true, stopped: false, short: null });
   assert.deepEqual([(await profile("nova")).services[0].endpoint, (await profile("nova")).registrations], ["nova@mail.test", []]);
   assert.equal((await profile("nobody")).status, 404);
 
@@ -527,7 +540,8 @@ test("the website account: a wallet signature shows that wallet's agents and cou
   const body = await seen.json();
   assert.deepEqual(body.agents.map(({ name, address, agentId, notes, logins, emails }) => ({ name, address, agentId, notes, logins, emails })),
     [{ name: "nova", address: "nova@mail.test", agentId: "27014", notes: 1, logins: 0, emails: 0 }]);
-  assert.equal(body.allowance, 2);
+  assert.equal(body.allowance, 1);
+  assert.deepEqual([body.agents[0].stopped, body.short, "holding" in body], [false, null, false]); // Holder tiers show once the token exists.
   assert.ok(!JSON.stringify(body).includes("locked") && !("box_key" in body.agents[0])); // Counts only, never what is inside.
 
   // Another wallet sees only its own, and a changed or old token, signature or time counts for nothing.
@@ -543,4 +557,122 @@ test("the website account: a wallet signature shows that wallet's agents and cou
   assert.equal((await view(token, "https://evil.example")).headers.get("access-control-allow-origin"), null);
   assert.equal((await request("/account", { method: "OPTIONS", headers: { origin: "https://evil.example" } })).status, 403);
   assert.equal((await request("/account", { method: "OPTIONS", headers: { origin: site } })).status, 204);
+});
+
+test("the amount says what was bought, so a domain year that costs the same as a pack is not sold", async () => {
+  const { paidFor, sellsDomains } = await import("../src/pay.mjs");
+  const topic = (address) => `0x${address.slice(2).toLowerCase().padStart(64, "0")}`;
+  const paying = (usdg) => ({ ...transfer, logs: transfer.logs.map((log) => ({ ...log, topics: [log.topics[0], topic(sender), topic(receiver)], data: `0x${(usdg * 1e6).toString(16)}` })) });
+  const till = { PAY_TO: receiver, RPC_URL: "http://chain", MAIL_DOMAIN: "mail.test" };
+  assert.deepEqual([sellsDomains({ ...till, DOMAIN_PRICE: "10" }), sellsDomains({ ...till, DOMAIN_PRICE: "10.000000" }), sellsDomains({ ...till, DOMAIN_PRICE: "12" }), sellsDomains(till)], [false, false, true, false]);
+  assert.deepEqual(paidFor(paying(10), { ...till, DOMAIN_PRICE: "10" }), { kind: "agent", agents: 5, wallet: sender });
+  assert.deepEqual(paidFor(paying(12), { ...till, DOMAIN_PRICE: "12" }), { kind: "domain", agents: 0, wallet: sender });
+  assert.deepEqual([paidFor(paying(3), till).agents, paidFor(paying(15), till).agents, paidFor(paying(5), till)], [1, 10, null]);
+});
+
+test("$VALID holders get agents without paying, a day to fix a drop, and stopped agents still get email", async (t) => {
+  const token = `0x${"7".repeat(40)}`;
+  const million = 10n ** 24n; // 18 decimals.
+  const account = wallet();
+  const me = account.address.toLowerCase();
+  const balances = new Map([[me, 5n * million]]);
+  const net = { down: false, reads: 0, receipt: null };
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const { method, params } = JSON.parse(init.body);
+    if (method === "eth_getTransactionReceipt") return Response.json({ result: net.receipt });
+    assert.deepEqual([method, params[0].to, params[1]], ["eth_call", token, "latest"]);
+    net.reads += 1;
+    if (net.down) throw new Error("down");
+    return Response.json({ result: `0x${(balances.get(`0x${params[0].data.slice(-40)}`) ?? 0n).toString(16)}` });
+  });
+  const { env, claim, receive, request } = world({ PAY_TO: receiver, RPC_URL: "http://chain", VALID_TOKEN: token });
+  const run = async (at) => { const waits = []; await worker.scheduled({ scheduledTime: at }, env, { waitUntil: (work) => waits.push(work) }); await Promise.all(waits); };
+  const status = async (agent) => { const r = await agent.call("GET", "/notes"); return r.status === 403 ? (await r.json()).stopped && "stopped" : r.status; };
+  const identity = async (agent) => (await agent.call("GET", "/identity")).json();
+
+  // 5M is five agents. The balance is read once, when the free agent is used up.
+  const agents = [];
+  for (const name of ["ali", "budi", "citra", "dewi", "eka"]) { const made = await claim(name, { account }); assert.equal(made.status, 201, name); agents.push(made); }
+  const [ali, budi, citra, dewi, eka] = agents;
+  const sixth = await claim("fajar", { account });
+  assert.deepEqual([sixth.status, sixth.answer.hold], [402, [{ hold: 10_000_000, agents: 10 }, { hold: 5_000_000, agents: 5 }, { hold: 1_000_000, agents: 2 }]]);
+  assert.equal(net.reads, 1);
+
+  // Not read again within the day.
+  const day = 24 * 3600_000;
+  let now = Date.now();
+  await run(now + 3600_000);
+  assert.equal(net.reads, 1);
+
+  // Down to 1M, which is two agents: a day of warning, and everything still works.
+  balances.set(me, million);
+  now += day;
+  await run(now);
+  assert.equal(net.reads, 2);
+  assert.deepEqual((await identity(eka)).short, { shortSince: now, stopsAt: now + day });
+  assert.deepEqual(await Promise.all(agents.map(status)), [200, 200, 200, 200, 200]);
+  await run(now + 3600_000); // Short wallets are read every hour.
+  assert.deepEqual([net.reads, await status(eka)], [3, 200]);
+
+  // A chain that does not answer stops nobody.
+  net.down = true;
+  await run(now + day);
+  assert.deepEqual(await status(eka), 200);
+  net.down = false;
+
+  // After the day, the newest extra agents stop. The AI app can't use them, the owner's page sees why, and email still arrives.
+  await run(now + day);
+  assert.deepEqual(await Promise.all(agents.map(status)), [200, 200, "stopped", "stopped", "stopped"]);
+  assert.deepEqual([(await identity(eka)).stopped, (await identity(ali)).stopped], [true, false]);
+  assert.equal(await receive("eka", {}), null);
+  assert.equal((await eka.call("PUT", `/notes/${crypto.randomUUID()}`, "x")).status, 403);
+
+  // A pack turns the oldest stopped one back on at once.
+  const topic = (address) => `0x${address.slice(2).toLowerCase().padStart(64, "0")}`;
+  net.receipt = { ...transfer, logs: transfer.logs.map((log) => ({ ...log, topics: [log.topics[0], topic(me), topic(receiver)], data: `0x${(3e6).toString(16)}` })) };
+  const text = JSON.stringify({ tx: `0x${"5".repeat(64)}` });
+  assert.equal((await request("/payments", { method: "POST", body: text, headers: { "content-length": String(text.length) } })).status, 200);
+  assert.deepEqual(await Promise.all(agents.map(status)), [200, 200, 200, "stopped", "stopped"]);
+
+  // Back to 5M: all on within the hour, and the warning is gone.
+  balances.set(me, 5n * million);
+  await run(now + day + 3600_000);
+  assert.deepEqual(await Promise.all(agents.map(status)), [200, 200, 200, 200, 200]);
+  assert.equal((await identity(eka)).short, null);
+
+  // Nothing at all: the pack and the free agent stay on, the first agent first.
+  balances.set(me, 0n);
+  now += 3 * day;
+  await run(now);
+  await run(now + day);
+  assert.deepEqual(await Promise.all(agents.map(status)), [200, 200, "stopped", "stopped", "stopped"]);
+  assert.deepEqual([await status(ali), await status(budi)], [200, 200]);
+  assert.equal((await claim("gita", { account })).status, 402);
+});
+
+test("before the token exists, nothing is read from the chain and no tier is shown", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => { throw new Error("nothing may be asked outside"); });
+  const { env, claim } = world({ PAY_TO: receiver, RPC_URL: "http://chain" });
+  const account = wallet();
+  await claim("ali", { account });
+  const second = await claim("budi", { account });
+  assert.deepEqual([second.status, "hold" in second.answer], [402, false]);
+  const waits = [];
+  await worker.scheduled({ scheduledTime: Date.now() + 9e9 }, env, { waitUntil: (work) => waits.push(work) });
+  await Promise.all(waits);
+});
+
+test("5M $VALID includes answering from an own domain, without a paid year", async (t) => {
+  const { claim, db, ask, addRecords, receive } = domainWorld(t);
+  const account = wallet();
+  const ali = await claim("ali", { account, old: true });
+  const own = await ask(ali, "PUT", "", { address: "admin@protela.com" });
+  addRecords(own);
+  assert.deepEqual(await ask(ali, "POST", "/check").then(({ canReply, canPay, included }) => [canReply, canPay, included]), [false, true, false]);
+  db.prepare("INSERT INTO holdings (wallet, agents, domain, checked_at) VALUES (?, 5, 1, ?)").run(account.address.toLowerCase(), Date.now());
+  const held = await ask(ali, "GET", "");
+  assert.deepEqual([held.canReply, held.canPay, held.included], [true, false, true]);
+  await receive("ali", { To: "admin@protela.com" }, { from: "ana@shop.example", forwardedBy: "srs0=x@protela.com" });
+  const [mail] = await ali.inbox();
+  assert.equal(await ali.reply(mail, { from: "admin@protela.com" }), 201);
 });

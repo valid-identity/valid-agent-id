@@ -112,14 +112,14 @@ export async function startPage({ mailboxes = allAgents(), onUnlock = () => {} }
       pending = { ...setup, wallet: text(wallet, "The wallet", 60), issuedAt: Date.now() };
       return { claim: claimMessage({ domain: DOMAIN, ...pending }) };
     },
-    // Answers with "pay" when the free agents of this wallet are used up. Nothing is claimed then.
+    // Answers with "packs" (and "hold", when $VALID tiers are on) when the free agent of this wallet is used up. Nothing is claimed then.
     "POST setup/claim": async ({ signature }, query, agent, session) => {
       if (!pending) throw new SafeError("Start again with the name");
       const { name, boxKey, authKey, issuedAt, wallet } = pending;
       await settlePayment();
-      const { address, pay, error } = await post("/claim", { name, boxKey, authKey, issuedAt, wallet, signature: text(signature, "The signature") });
-      if (pay) return { pay };
-      if (!address) throw new SafeError(error ?? "The server did not answer");
+      const { address, packs, hold, error } = await post("/claim", { name, boxKey, authKey, issuedAt, wallet, signature: text(signature, "The signature") });
+      if (packs) return { packs, ...(hold && { hold }) };
+      if (!address) throw Object.assign(new SafeError(error ?? "The server did not answer"), { hold });
       return keep({ ...pending, address }, session);
     },
     "POST setup/paid": async ({ tx }) => {
@@ -181,7 +181,8 @@ export async function startPage({ mailboxes = allAgents(), onUnlock = () => {} }
       answer(200, JSON.stringify(result), { "content-type": TYPES.js.replace("text/javascript", "application/json") });
     } catch (error) {
       if (!(error instanceof SafeError)) console.error(error.message);
-      answer(400, JSON.stringify({ error: error instanceof SafeError ? error.message : "That did not work. Try again" }), { "content-type": "application/json" });
+      // The server answers 403 to every request of a stopped agent. The page shows its own text for that.
+      answer(400, JSON.stringify({ error: error instanceof SafeError ? error.message : "That did not work. Try again", ...(error.stopped && { stopped: true }), ...(error.hold && { hold: error.hold }) }), { "content-type": "application/json" });
     }
   });
   await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));

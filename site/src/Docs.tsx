@@ -21,7 +21,7 @@ const COMMANDS = [
 
 const PUBLIC = [
   ['GET /stats', 'Three totals: wallets, agents, and agents used in the last 7 days. Anyone can read it.'],
-  ['POST /claim', 'Makes a new agent. The wallet signs the name and the agent’s public keys. Two agents per wallet are free, after that the answer is 402 with the price.'],
+  ['POST /claim', 'Makes a new agent. The wallet signs the name and the agent’s public keys. One agent per wallet is free. After that the answer is 402 with the packs to choose from.'],
   ['POST /payments', 'Takes a transaction hash and checks the USDG transfer on Robinhood Chain.'],
   ['POST /account/session', 'Signs the owner in to the website. The wallet signs one message that opens no email or logins and moves no money. The answer is a sign-in that lasts a day.'],
   ['GET /account', 'For that sign-in: the agents the wallet owns, with names, addresses, ID numbers and counts. Never what is inside.'],
@@ -78,8 +78,8 @@ export default function Docs() {
 
         <h2 id="prices">Prices</h2>
         <ul className="list">
-          <li>Two agents per wallet are free.</li>
-          <li>Each agent after that is 5 USDG, paid once from your wallet on Robinhood Chain.</li>
+          <li>One agent per wallet is free.</li>
+          <li>More agents come in packs, paid once from your wallet in USDG on Robinhood Chain: 1 agent for 3 USDG, 5 agents for 10 USDG, 10 agents for 15 USDG.</li>
           <li>Receiving email at a domain of your own is free. Replying from it will be 10 USDG a year, and is not available yet.</li>
           <li>An ID on Robinhood Chain costs only the network fee, paid in ETH from your wallet. Nothing goes to Valid.</li>
         </ul>
