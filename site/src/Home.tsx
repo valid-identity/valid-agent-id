@@ -29,9 +29,8 @@ export function Hero() {
     <div className="stage">
       <div>
         {/* Checked on 2026-12-18: QuantSafe seals files, fly.ai signs trade logs, Mortise is a vault with post-quantum signatures. None is an agent ID that encrypts. */}
-        <p className="claim"><a href="/security/">The first AI agent ID with post-quantum encryption on Robinhood Chain.</a></p>
-        <h1>Your AI needs a valid ID.</h1>
-        <p className="lead">An email address, logins, 2FA codes and memory for your agent. You approve every sign-in.</p>
+        <h1 className="claim">The first AI agent ID with post-quantum encryption on Robinhood Chain.</h1>
+        <p className="lead"><strong>Your AI needs a valid ID.</strong> An email address, logins, 2FA codes and memory for your agent. You approve every sign-in. <a href="/security/">How it’s locked</a></p>
         <label htmlFor="agent">What’s your agent’s name?</label>
         <form onSubmit={(e) => { e.preventDefault(); setPrints(prints + 1) }}>
           <input id="agent" maxLength={14} autoComplete="off" spellCheck={false} placeholder="Nova" value={raw} onChange={(e) => setRaw(e.target.value)} />
