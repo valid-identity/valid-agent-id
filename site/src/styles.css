@@ -30,7 +30,7 @@ nav{margin-left:auto;display:flex;gap:30px}nav a{display:flex;align-items:center
 .stage{display:grid;grid-template-columns:minmax(0,.94fr) minmax(0,1.06fr);gap:clamp(20px,3vw,48px);align-items:center;min-height:min(740px,calc(100svh - 88px));padding:16px 0 72px}
 .lead{font-size:1.2rem;max-width:31rem;margin:26px 0 32px}
 h1.claim{font-size:clamp(2.2rem,4.3vw,3.9rem);line-height:1.02;max-width:17ch}
-.lead strong{font-weight:650}.lead a{color:inherit;text-decoration-color:var(--deep);text-decoration-thickness:2px;text-underline-offset:5px;white-space:nowrap}
+.lead strong{font-weight:650}.lead a{color:inherit;font-weight:650;text-decoration:none;white-space:nowrap}.lead a:hover,.lead a:focus-visible{text-decoration:underline;text-underline-offset:5px}
 label{display:block;font-size:15px;margin-bottom:8px}
 form{display:flex;gap:10px;max-width:480px}
 form input{flex:1;height:50px;padding:0 16px;border:1.5px solid var(--hero-ink);border-radius:0;background:var(--hero-field);font:500 16px var(--mono)}
