@@ -78,8 +78,9 @@ The encryption code is in [`app/src/crypto.mjs`](app/src/crypto.mjs) and uses th
 | First agent per wallet | Free |
 | More agents | Packs paid once on Robinhood Chain: 1 agent for 3 USDG, 5 for 10 USDG, 10 for 15 USDG |
 | Receiving email at your own domain | Free |
-| Replying from your own domain | 12 USDG a year (not available yet) |
+| Replying from your own domain | 12 USDG a year per domain, for all your agents on it (not available yet) |
 | ID on Robinhood Chain | Free, paid by Valid. Made after the agent is first used, then moved to your wallet. You can turn it off until then |
+| Hourly seal on Robinhood Chain | Free, paid by Valid. One transaction an hour covers every agent that changed |
 
 ## Local development
 
