@@ -8,9 +8,11 @@ const TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523
 export const inUnits = (price) => BigInt(Math.round(Number(price) * 10 ** DECIMALS));
 const addressIn = (topic) => `0x${topic.slice(-40)}`.toLowerCase();
 
-// Nothing is sold without a wallet to receive it. On a real domain the chain is only asked over https,
-// so the fake chain of the local tests can never count as a payment there.
-export const sells = (env) => Boolean(env.PAY_TO && env.RPC_URL) && (env.MAIL_DOMAIN === "mail.test" || env.RPC_URL.startsWith("https://"));
+// On a real domain the chain is only asked over https, so the fake chain of the local tests can never
+// count there, for a payment or an ID.
+export const readsChain = (env) => Boolean(env.RPC_URL) && (env.MAIL_DOMAIN === "mail.test" || env.RPC_URL.startsWith("https://"));
+// Nothing is sold without a wallet to receive it.
+export const sells = (env) => Boolean(env.PAY_TO) && readsChain(env);
 export const payment = (env, price) => ({ price, to: env.PAY_TO, token: USDG, chain: CHAIN_ID });
 
 // The wallet that sent exactly the price to "payTo" in this transaction. Whoever reports the transaction

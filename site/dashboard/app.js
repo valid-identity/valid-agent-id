@@ -99,8 +99,8 @@ function rolePicker(all, role, onchange) {
   return node;
 }
 
-// Sends USDG from the owner's wallet. The wallet shows the amount and the receiver, and the owner confirms there.
-async function payFrom(provider, wallet, { price, to, token, chain }) {
+// Moves the wallet to Robinhood Chain, and adds the chain first when the wallet doesn't know it yet.
+async function onRobinhood(provider, chain) {
   const chainId = `0x${chain.toString(16)}`;
   try {
     await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
@@ -108,9 +108,20 @@ async function payFrom(provider, wallet, { price, to, token, chain }) {
     if (error?.code === 4001) throw error;
     await provider.request({ method: "wallet_addEthereumChain", params: [{ chainId, chainName: "Robinhood Chain", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: ["https://rpc.mainnet.chain.robinhood.com"], blockExplorerUrls: ["https://robinhoodchain.blockscout.com"] }] });
   }
-  const word = (hex) => hex.padStart(64, "0");
+}
+const word = (hex) => hex.padStart(64, "0");
+
+// Sends USDG from the owner's wallet. The wallet shows the amount and the receiver, and the owner confirms there.
+async function payFrom(provider, wallet, { price, to, token, chain }) {
+  await onRobinhood(provider, chain);
   const data = `0xa9059cbb${word(to.slice(2).toLowerCase())}${word(Math.round(Number(price) * 1e6).toString(16))}`;
   return provider.request({ method: "eth_sendTransaction", params: [{ from: wallet, to: token, data }] });
+}
+
+// register(string) in the agent registry, with the address of the agent's profile as the text.
+function registerCall(uri) {
+  const text = [...new TextEncoder().encode(uri)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return `0xf2c298be${word("20")}${word((text.length / 2).toString(16))}${text.padEnd(Math.ceil(text.length / 64) * 64, "0")}`;
 }
 
 // Wallet errors can be anything, so only what the owner can act on is shown.
@@ -298,10 +309,11 @@ function desk(state, all) {
   const stop = el("div.stop");
   const panel = el("div.panel", { id: "panel", role: "tabpanel", tabIndex: -1 });
   let logins = 0;
+  let agentId = null; // The number in the agent registry on Robinhood Chain, once the owner registered.
   let timer;
 
   function drawState() {
-    drawCard(canvas, { ...toAgent(name.slice(0, 14)), email: state.address, job: title() }, state.paused ? "#8d9bb5" : led, `${logins} ${logins === 1 ? "login" : "logins"}   owner: you`, state.paused ? "stopped" : "", state.paused);
+    drawCard(canvas, { ...toAgent(name.slice(0, 14)), email: state.address, job: title() }, state.paused ? "#8d9bb5" : led, `${logins} ${logins === 1 ? "login" : "logins"}   owner: you`, state.paused ? "stopped" : agentId ? `ID ${agentId} · Robinhood Chain` : "", state.paused);
     says.textContent = state.paused ? `${name} is stopped, and can't read email, sign in or send anything.` : canOf(all, state.job).length ? `${name} is working, and asks you before signing in, sending or changing anything.` : `${name} is working, read only, and asks you before signing in.`;
     others.querySelector("[aria-current] span").textContent = state.paused ? "Stopped" : title();
     stop.replaceChildren(...button(state.paused ? `Let ${name} work again` : `Stop ${name}`, async () => { state.paused = (await api("pause", { paused: !state.paused })).paused; drawState(); }));
@@ -492,13 +504,58 @@ function desk(state, all) {
     } catch (error) { saved.textContent = error.message; }
   }), saved);
 
+  // ----- A public ID on Robinhood Chain. The owner's wallet registers it, and pays the network fee.
+  const id = el("div");
+  const pending = `registration-${state.address}`; // Sent from this tab, so a closed page does not ask the wallet twice.
+  function drawId(known, refused) {
+    agentId = known.agentId; drawState();
+    if (agentId) {
+      sessionStorage.removeItem(pending);
+      return id.replaceChildren(el("p", {}, `${name} has ID ${agentId} in the agent registry on Robinhood Chain.`),
+        el("p", {}, el("a", { href: `https://robinhoodchain.blockscout.com/token/${known.registry}/instance/${agentId}`, target: "_blank", rel: "noopener noreferrer" }, "See it on Robinhood Chain")));
+    }
+    if (!known.open) return id.replaceChildren(el("p", {}, "Registering on Robinhood Chain isn't open yet."));
+    if (sessionStorage.getItem(pending)) return waitForId(known);
+    const say = el("p", { role: "status" });
+    id.replaceChildren(
+      el("p", {}, `Give ${name} a public ID number in the agent registry on Robinhood Chain (ERC-8004). Anyone can then check that ${state.address} belongs to your wallet. The name, the address and your wallet become public for good.`),
+      el("p", {}, "It takes one transaction from your wallet, with a small network fee in ETH. Nothing is paid to Valid."),
+      walletButtons(`Register ${name}`, async (provider) => {
+        const [wallet] = await askWallet(provider, "eth_requestAccounts");
+        if (wallet.toLowerCase() !== known.wallet) throw new Error(`Use the wallet that owns ${name}: ${known.wallet.slice(0, 6)}…${known.wallet.slice(-4)}`);
+        say.textContent = "Confirm the registration in your wallet.";
+        const tx = await onRobinhood(provider, known.chain).then(() => provider.request({ method: "eth_sendTransaction", params: [{ from: wallet, to: known.registry, data: registerCall(known.uri) }] }))
+          .catch((error) => { say.textContent = ""; throw new Error(error?.code === 4001 ? "You canceled it in the wallet. Nothing was sent" : "The wallet could not send it. Check that it has a little ETH on Robinhood Chain for the network fee"); });
+        sessionStorage.setItem(pending, tx);
+        await waitForId(known);
+      }), say, ...(refused ? [el("p.problem", { role: "alert" }, refused)] : []));
+  }
+  // Until Robinhood Chain has the registration and the server counted it. Only a refusal forgets the
+  // transaction: when the chain is slow it may still go through, and a second one would be a second ID.
+  async function waitForId(known) {
+    id.replaceChildren(el("p", { role: "status" }, "Waiting for Robinhood Chain to confirm the registration."));
+    const later = "The registration is not lost: open this page again in a minute.";
+    try {
+      for (let tries = 0; tries < 30; tries += 1) {
+        const now = await api("identity", { tx: sessionStorage.getItem(pending) });
+        if (now.refused) { sessionStorage.removeItem(pending); return drawId(known, now.refused); }
+        if (now.agentId) return drawId(now);
+        await new Promise((next) => setTimeout(next, 2_000));
+      }
+      id.replaceChildren(el("p", {}, `Not confirmed yet. ${later}`));
+    } catch (error) {
+      id.replaceChildren(el("p.problem", { role: "alert" }, error.message), el("p", {}, later));
+    }
+  }
+  const chainId = el("details", {}, el("summary", {}, "ID on Robinhood Chain"), id);
+
   const recovery = el("details", { ontoggle: async () => {
     if (!recovery.open || recovery.children.length > 1) return;
     await api("code").then(({ code }) => recovery.append(el("p", {}, "With your wallet, this opens everything on a new computer. Keep it private."), ...codeBox(code, state.name)), (error) => recovery.append(el("p.problem", {}, error.message)));
   } }, el("summary", {}, "Show recovery code"));
   const typed = el("input", { id: "gone", autocomplete: "off", placeholder: state.address });
   app.replaceChildren(el("div.desk", {},
-    el("aside", {}, brand(), others, el("div.card", {}, canvas), says, stop, work,
+    el("aside", {}, brand(), others, el("div.card", {}, canvas), says, stop, work, chainId,
       recovery,
       el("details", {}, el("summary", {}, "Remove from this computer"), el("p", {}, "The email, logins and memory stay stored and locked. Your wallet and the recovery code bring them back. Save the code first."),
         el("label", { htmlFor: "gone" }, "Type the address to remove it"), typed, button("Remove", async () => { await api("forget", { address: typed.value.trim() }); look(""); await begin(); }, "line")),
@@ -507,6 +564,7 @@ function desk(state, all) {
     el("main", {}, el("h1.hide", {}, `${name}, ${state.address}`), bar, panel)));
   drawState(); show(state.connectedAt ? emails : connect);
   api("logins").then((list) => { logins = list.length; drawState(); }, () => {});
+  api("identity").then(drawId, (error) => id.replaceChildren(el("p.problem", { role: "alert" }, error.message)));
 }
 
 async function begin() {

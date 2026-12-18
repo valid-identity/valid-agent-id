@@ -96,6 +96,12 @@ export const ownAddress = {
   },
 };
 
+// The agent's public ID on Robinhood Chain. "record" reports the transaction that the owner's wallet sent.
+export const identity = {
+  read: async (mailbox) => (await call(mailbox, "/identity")).json(),
+  record: async (mailbox, tx) => (await call(mailbox, "/identity", "POST", json({ tx }))).json(),
+};
+
 // Whether these keys already open this name on the server.
 export const isMine = (mailbox) => call(mailbox, "/logins").then(() => true, (error) => { if (error.status === 401) return false; throw error; });
 

@@ -59,6 +59,13 @@ CREATE TABLE IF NOT EXISTS notes (
   sealed BLOB NOT NULL,
   PRIMARY KEY (mailbox, id)
 );
+-- The agent's ID number in the ERC-8004 registry on Robinhood Chain, once the owner's wallet made one.
+CREATE TABLE IF NOT EXISTS identities (
+  mailbox TEXT PRIMARY KEY REFERENCES mailboxes(name),
+  agent_id TEXT NOT NULL,
+  tx TEXT NOT NULL,
+  registered_at INTEGER NOT NULL
+);
 -- One row per reply, to keep the daily limits. Not who it went to.
 CREATE TABLE IF NOT EXISTS replies (
   mailbox TEXT NOT NULL REFERENCES mailboxes(name),

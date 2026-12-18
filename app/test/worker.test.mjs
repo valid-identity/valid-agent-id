@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { encodeAbiParameters, toEventSelector } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { claimMessage, hexToBytes, keysFromSignature, newRecoveryCode, open, signRequest } from "../src/crypto.mjs";
+import { agentIdIn, REGISTRY } from "../src/identity.mjs";
 import { allowedName } from "../src/names.mjs";
 import { payerIn, USDG } from "../src/pay.mjs";
 import { provenSender } from "../src/sender.mjs";
@@ -432,4 +434,68 @@ test("the public numbers count wallets, agents and who was used this week, and n
   const time = Date.now();
   assert.equal((await request("/notes", { headers: { "x-mailbox": "mason", "x-time": String(time), "x-signature": "00" } })).status, 401);
   assert.deepEqual((await stats()).activeThisWeek, 1); // A stranger cannot raise the number.
+});
+
+// A real entry in the ERC-8004 agent registry on Robinhood Chain: Stockpit, agent 26989, read from the public node on 2026-12-18.
+const registered = JSON.parse(readFileSync(new URL("./files/erc8004-register.json", import.meta.url), "utf8"));
+const stockpit = { uri: "https://stockpit.pro/agent-registration.json", wallet: "0x857E51fc0d2028A193ea041bca06D21563c5920f" };
+const REGISTERED = toEventSelector("Registered(uint256,string,address)");
+
+test("a real registration gives its number, and nothing that only looks like one does", () => {
+  assert.equal(agentIdIn(registered, stockpit), "26989");
+  assert.equal(agentIdIn(registered, { ...stockpit, wallet: stockpit.wallet.toLowerCase() }), "26989");
+  const change = (part) => ({ ...registered, logs: registered.logs.map((log) => ({ ...log, ...part })) });
+  for (const [why, receipt, terms] of [
+    ["not in a block", null], ["failed", { ...registered, status: "0x0" }], ["another contract", change({ address: `0x${"1".repeat(40)}` })],
+    ["another wallet", registered, { wallet: `0x${"9".repeat(40)}` }], ["another profile", registered, { uri: "https://stockpit.pro/other.json" }], ["broken text", change({ data: "0x12" })],
+  ]) assert.equal(agentIdIn(receipt, { ...stockpit, ...terms }), null, why);
+});
+
+test("the owner's wallet registers an agent once, and the profile names the number", async (t) => {
+  const account = wallet();
+  let receipt = null;
+  let asked = 0;
+  t.mock.method(globalThis, "fetch", async () => { asked += 1; if (receipt === "down") throw new Error("down"); return Response.json({ result: receipt }); });
+  const { claim, request } = world({ RPC_URL: "http://chain" });
+  const nova = await claim("nova", { account });
+  const other = await claim("other", { account });
+  const ask = async (agent, method, value) => { const r = await agent.call(method, "/identity", value); return { status: r.status, ...(await r.json()) }; };
+  const profile = async (name) => { const r = await request(`/agents/${name}.json`); return { status: r.status, ...(await r.json()) }; };
+
+  const before = await ask(nova, "GET");
+  assert.deepEqual(before, { status: 200, uri: "http://x/agents/nova.json", wallet: account.address.toLowerCase(), registry: REGISTRY, chain: 4663, agentId: null, open: true });
+  assert.deepEqual([(await profile("nova")).services[0].endpoint, (await profile("nova")).registrations], ["nova@mail.test", []]);
+  assert.equal((await profile("nobody")).status, 404);
+
+  // Stockpit's real receipt, as if a wallet had registered a profile here.
+  const topic = (address) => `0x${address.slice(2).toLowerCase().padStart(64, "0")}`;
+  const madeBy = (from, uri = before.uri) => ({ ...registered, logs: registered.logs.map((log) => (log.topics[0] === REGISTERED ? { ...log, topics: [log.topics[0], log.topics[1], topic(from)], data: encodeAbiParameters([{ type: "string" }], [uri]) } : log)) });
+  const tx = (n) => `0x${String(n).repeat(64)}`;
+  assert.equal((await ask(nova, "POST", { tx: "0x12" })).status, 400);
+  assert.deepEqual([(await ask(nova, "POST", { tx: tx(1) })).status, asked], [202, 1]); // Not in a block yet.
+  receipt = "down";
+  assert.equal((await ask(nova, "POST", { tx: tx(1) })).status, 503);
+  receipt = madeBy(wallet().address);
+  assert.match((await ask(nova, "POST", { tx: tx(2) })).error, /did not register nova from the wallet that owns it/);
+  receipt = madeBy(account.address);
+  assert.equal((await ask(other, "POST", { tx: tx(3) })).status, 400); // Same wallet, but the profile of nova.
+  const done = await ask(nova, "POST", { tx: tx(3) });
+  assert.deepEqual([done.status, done.agentId], [200, "26989"]);
+  assert.deepEqual((await profile("nova")).registrations, [{ agentId: 26989, agentRegistry: `eip155:4663:${REGISTRY}` }]);
+  assert.deepEqual([(await ask(other, "GET")).agentId, (await profile("other")).registrations], [null, []]);
+
+  // Registered once. Another transaction is not even looked up.
+  receipt = "down";
+  const calls = asked;
+  assert.deepEqual([(await ask(nova, "POST", { tx: tx(4) })).agentId, (await ask(nova, "GET")).agentId, asked], ["26989", "26989", calls]);
+});
+
+test("without a chain to read, nothing is registered and nothing is asked", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => { throw new Error("nothing may be asked outside"); });
+  for (const vars of [{}, { MAIL_DOMAIN: "real.example", RPC_URL: "http://127.0.0.1:8798" }]) {
+    const nova = await world(vars).claim("nova");
+    const answer = await nova.call("GET", "/identity");
+    assert.equal((await answer.json()).open, false);
+    assert.equal((await nova.call("POST", "/identity", { tx: `0x${"1".repeat(64)}` })).status, 404);
+  }
 });

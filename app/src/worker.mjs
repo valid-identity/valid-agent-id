@@ -3,7 +3,8 @@ import { verifyMessage } from "viem";
 import { bytesToHex, claimMessage, hexToBytes, seal, verifyRequest } from "./crypto.mjs";
 import { allowedName } from "./names.mjs";
 import { checkDomain, CHECKS_PER_DAY, describe, noteArrival, payForYear, removeAddress, replyAddress, setAddress } from "./domains.mjs";
-import { FREE_AGENTS, paidFor, payment, receiptOf, sells } from "./pay.mjs";
+import { agentIdIn, profileOf, REGISTRY } from "./identity.mjs";
+import { CHAIN_ID, FREE_AGENTS, paidFor, payment, readsChain, receiptOf, sells } from "./pay.mjs";
 import { sendFromDomain } from "./provider.mjs";
 import { DAILY_REPLIES, footer, MAX_REPLY, replySubject } from "./reply.mjs";
 import { isAddress, provenSender } from "./sender.mjs";
@@ -237,6 +238,38 @@ async function deleteLocked(kind, mailbox, id, env) {
   return result.meta.changes ? json({ id }) : json({ error: LOCKED[kind].missing }, 404);
 }
 
+const registered = (name, env) => env.DB.prepare("SELECT wallet, agent_id FROM mailboxes LEFT JOIN identities ON mailbox = name WHERE name = ?").bind(name).first();
+
+// The profile that an agent's entry in the registry points at. Public, like the address itself.
+async function agentProfile(name, env) {
+  const row = await registered(name, env);
+  if (!row) return json({ error: "Not found" }, 404);
+  return Response.json(profileOf(name, row.agent_id, env), { headers: { "cache-control": "public, max-age=300", "access-control-allow-origin": "*" } });
+}
+
+// What the owner's wallet registers, and the number it got. Only a registration of exactly this
+// profile, by the wallet that owns the agent, counts. A second one changes nothing.
+async function identity(mailbox, request, url, body, env) {
+  const known = async () => {
+    const row = await registered(mailbox, env);
+    return { uri: `${url.origin}/agents/${mailbox}.json`, wallet: row.wallet, registry: REGISTRY, chain: CHAIN_ID, agentId: row.agent_id ?? null, open: readsChain(env) };
+  };
+  const now = await known();
+  if (request.method === "GET" || (request.method === "POST" && now.agentId)) return json(now);
+  if (request.method !== "POST") return json({ error: "Not found" }, 404);
+  const { tx } = (() => { try { return JSON.parse(new TextDecoder().decode(body)) ?? {}; } catch { return {}; } })();
+  if (!TX.test(tx)) return json({ error: "Invalid request" }, 400);
+  if (!now.open) return json({ error: "Not found" }, 404);
+  if (!(await takeTurn(request, env, "identity", PAYMENT_CHECKS_PER_DAY))) return json({ error: "Too many checks from this connection today. Try again tomorrow" }, 429);
+  const receipt = await receiptOf(tx, env.RPC_URL).catch(() => undefined);
+  if (receipt === undefined) return json({ error: "Robinhood Chain does not answer right now. Try again in a minute" }, 503);
+  if (receipt === null) return json(now, 202); // Not in a block yet.
+  const agentId = agentIdIn(receipt, now);
+  if (!agentId) return json({ error: `This transaction did not register ${mailbox} from the wallet that owns it` }, 400);
+  await env.DB.prepare("INSERT OR IGNORE INTO identities (mailbox, agent_id, tx, registered_at) VALUES (?, ?, ?, ?)").bind(mailbox, agentId, tx, Date.now()).run();
+  return json(await known());
+}
+
 const proofFor = (env) => async (domain, wallet) => `valid-${(await tag(env, "domain", domain, wallet)).slice(0, 32)}`;
 
 // The agent's address on its owner's domain. Only the owner's page asks for these.
@@ -259,9 +292,11 @@ export default {
     secretOf(env);
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/stats") return stats(env);
+    const profile = request.method === "GET" && /^\/agents\/([a-z0-9-]{3,30})\.json$/.exec(url.pathname);
+    if (profile) return agentProfile(profile[1], env);
     const open = request.method === "POST" && { "/claim": claim, "/payments": recordPayment }[url.pathname]; // Without an address of one's own.
     const [, kind, id, ...rest] = url.pathname.split("/");
-    const own = kind === "address" && !rest.length;
+    const own = (kind === "address" && !rest.length) || (kind === "identity" && id === undefined);
     if (!open && !own && (!["messages", "replies", ...Object.keys(LOCKED)].includes(kind) || rest.length || (id !== undefined && !UUID.test(id)))) return json({ error: "Not found" }, 404);
     const length = request.headers.get("content-length");
     if (request.body && length === null) return json({ error: "Length is missing" }, 411);
@@ -272,6 +307,7 @@ export default {
     const mailbox = await authenticate(request, url, body, env);
     if (!mailbox) return json({ error: "Not allowed" }, 401);
 
+    if (kind === "identity") return identity(mailbox, request, url, body, env);
     if (own) return ownAddress(mailbox, id, body, request, env);
     if (kind === "messages" && request.method === "GET") return id ? readMessage(mailbox, id, env) : listMessages(mailbox, url.searchParams, env);
     if (kind === "messages" && request.method === "DELETE" && id) return deleteMessage(mailbox, id, env);
