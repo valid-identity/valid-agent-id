@@ -553,7 +553,10 @@ function desk(state, all) {
     notice.textContent = known.stopped ? stoppedText(name) : known.short ? shortText(known.short.stopsAt) : "";
     if (agentId) {
       sessionStorage.removeItem(pending);
-      return id.replaceChildren(el("p", {}, `${name} has ID ${agentId} in the agent registry on Robinhood Chain.`),
+      // The token can be sent on like any NFT. Valid keeps following the wallet that owns the agent.
+      const moved = known.holder && known.holder !== known.wallet && el("p.problem", { role: "alert" },
+        `The ID token is no longer in your wallet. It is now in ${known.holder.slice(0, 6)}…${known.holder.slice(-4)}. Moving the token alone doesn't move ${name}: the email, logins and memory still belong to your wallet. Whoever holds the token can change what the public ID says about ${name}.`);
+      return id.replaceChildren(el("p", {}, `${name} has ID ${agentId} in the agent registry on Robinhood Chain.`), ...(moved ? [moved] : []),
         el("p", {}, el("a", { href: `https://robinhoodchain.blockscout.com/token/${known.registry}/instance/${agentId}`, target: "_blank", rel: "noopener noreferrer" }, "See it on Robinhood Chain")));
     }
     if (!known.open) return id.replaceChildren(el("p", {}, "Registering on Robinhood Chain isn't open yet."));

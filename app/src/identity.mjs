@@ -1,7 +1,7 @@
 // An agent's public ID on Robinhood Chain: an entry in the ERC-8004 agent registry that the owner's
 // wallet makes, pointing at a small profile file on this server. Other apps read the same registry.
-import { decodeAbiParameters, toEventSelector } from "viem";
-import { CHAIN_ID } from "./pay.mjs";
+import { decodeAbiParameters, encodeFunctionData, parseAbi, toEventSelector } from "viem";
+import { askChain, CHAIN_ID } from "./pay.mjs";
 
 export const REGISTRY = "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432";
 const REGISTERED = toEventSelector("Registered(uint256,string,address)");
@@ -13,6 +13,18 @@ export function agentIdIn(receipt, { uri, wallet }) {
     address.toLowerCase() === REGISTRY.toLowerCase() && topics.length === 3 && topics[0] === REGISTERED && `0x${topics[2].slice(-40)}` === wallet.toLowerCase());
   try {
     return log && decodeAbiParameters([{ type: "string" }], log.data)[0] === uri ? BigInt(log.topics[1]).toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+// The wallet that holds the ID token now, or null when the chain does not say. Valid keeps following the
+// wallet that owns the agent: moving the token alone moves nothing, so the owner page warns about it.
+const OWNER_OF = parseAbi(["function ownerOf(uint256 tokenId) view returns (address)"]);
+export async function holderOf(env, agentId) {
+  try {
+    const result = await askChain(env.RPC_URL, "eth_call", [{ to: REGISTRY, data: encodeFunctionData({ abi: OWNER_OF, functionName: "ownerOf", args: [BigInt(agentId)] }) }, "latest"]);
+    return /^0x[0-9a-f]{64}$/i.test(result ?? "") ? `0x${result.slice(-40)}`.toLowerCase() : null;
   } catch {
     return null;
   }

@@ -33,7 +33,7 @@ const SIGNED = [
   ['/logins', 'Saved logins and 2FA keys, locked on your computer before they are sent.'],
   ['/notes', 'The agent’s memory, locked the same way.'],
   ['/address', 'Receiving email at a domain of your own.'],
-  ['/identity', 'The agent’s ID in the ERC-8004 agent registry on Robinhood Chain. Takes the hash of the registration your wallet sent, and counts it only if it names this agent’s profile and the wallet that owns the agent.'],
+  ['/identity', 'The agent’s ID in the ERC-8004 agent registry on Robinhood Chain. Takes the hash of the registration your wallet sent, and counts it only if it names this agent’s profile and the wallet that owns the agent. GET also says which wallet holds the ID token now.'],
   ['/seal', 'The hourly seal. PUT takes the newest fingerprint of the activity list, a keyed hash made on your computer. GET gives the hour the agent was last sealed, both fingerprints, the proof that they are in that hour’s root, and the Valid transaction on Robinhood Chain that holds the root.'],
 ]
 
@@ -83,7 +83,7 @@ export default function Docs() {
           <li>One agent per wallet is free.</li>
           <li>More agents come in packs, paid once from your wallet in USDG on Robinhood Chain: 1 agent for 3 USDG, 5 agents for 10 USDG, 10 agents for 15 USDG.</li>
           <li>Receiving email at a domain of your own is free. Replying from it will be 12 USDG a year, and is not available yet.</li>
-          <li>Every agent gets an ID on Robinhood Chain, paid by Valid. The ID is made after the agent is first used, then moved to your wallet. You can turn it off until then.</li>
+          <li>Every agent gets an ID on Robinhood Chain, paid by Valid. The ID is made after the agent is first used, then moved to your wallet. You can turn it off until then. Moving the ID token alone doesn't move the agent: Valid keeps following the wallet that owns it, and your Valid page warns you when the token is in another wallet.</li>
         </ul>
 
         <h2 id="run">Run it yourself</h2>

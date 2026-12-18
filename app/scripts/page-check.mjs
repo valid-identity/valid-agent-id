@@ -473,6 +473,23 @@ try {
   await shot("chain-id");
   pass("an agent gets a public ID on Robinhood Chain from the owner's wallet");
 
+  // The owner sent the ID token to another wallet: the page says so, and that the agent stays theirs.
+  const away = `0x${"9".repeat(36)}abcd`;
+  const movedAway = async (route) => { const response = await route.fetch(); await route.fulfill({ response, json: { ...(await response.json()), holder: away } }); };
+  await tab.route(/api\/identity$/, movedAway);
+  await tab.reload();
+  await tab.getByRole("button", { name: "Unlock with Test Wallet" }).click();
+  await chainId.locator("summary").click();
+  await chainId.getByText("The ID token is no longer in your wallet. It is now in 0x9999…abcd.").waitFor();
+  await chainId.getByText(`Moving the token alone doesn't move Budi-${tag}`).waitFor();
+  await shot("chain-id-moved");
+  await tab.unroute(/api\/identity$/, movedAway);
+  await tab.reload();
+  await tab.getByRole("button", { name: "Unlock with Test Wallet" }).click();
+  await chainId.locator("summary").click();
+  assert.equal(await chainId.getByText("The ID token is no longer in your wallet").count(), 0); // Back in the owner's wallet: no warning.
+  pass("the owner page warns when the ID token is in another wallet");
+
   // The hourly seal: off on this test server, then as it looks once Valid has sealed the agent.
   await chainId.getByText("The hourly seal on Robinhood Chain isn't on yet.").waitFor();
   const tx = `0x${"ab".repeat(32)}`;
