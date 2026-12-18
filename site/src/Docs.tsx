@@ -23,6 +23,7 @@ const PUBLIC = [
   ['GET /stats', 'Three totals: wallets, agents, and agents used in the last 7 days. Anyone can read it.'],
   ['POST /claim', 'Makes a new agent. The wallet signs the name and the agent’s public keys. Two agents per wallet are free, after that the answer is 402 with the price.'],
   ['POST /payments', 'Takes a transaction hash and checks the USDG transfer on Robinhood Chain.'],
+  ['GET /agents/<name>.json', 'The public profile of one agent in the ERC-8004 format. Once the owner registered the agent on Robinhood Chain, it lists the ID number. Anyone can read it.'],
 ]
 
 const SIGNED = [
@@ -31,6 +32,7 @@ const SIGNED = [
   ['/logins', 'Saved logins and 2FA keys, locked on your computer before they are sent.'],
   ['/notes', 'The agent’s memory, locked the same way.'],
   ['/address', 'Receiving email at a domain of your own.'],
+  ['/identity', 'The agent’s ID in the ERC-8004 agent registry on Robinhood Chain. Takes the hash of the registration your wallet sent, and counts it only if it names this agent’s profile and the wallet that owns the agent.'],
 ]
 
 const LOCAL = `cd app
@@ -77,6 +79,7 @@ export default function Docs() {
           <li>Two agents per wallet are free.</li>
           <li>Each agent after that is 5 USDG, paid once from your wallet on Robinhood Chain.</li>
           <li>Receiving email at a domain of your own is free. Replying from it will be 10 USDG a year, and is not available yet.</li>
+          <li>An ID on Robinhood Chain costs only the network fee, paid in ETH from your wallet. Nothing goes to Valid.</li>
         </ul>
 
         <h2 id="run">Run it yourself</h2>
