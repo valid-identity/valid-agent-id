@@ -15,7 +15,7 @@ const KNOWN = [
 ]
 
 const ON_CHAIN = [
-  ['Your agent’s name and email address', 'Public for good, once you register the agent on Robinhood Chain. The agent’s public profile lists them.'],
+  ['Your agent’s name and email address', 'Public for good, once your agent has an ID on Robinhood Chain. Valid makes the ID after your agent is first used. The agent’s public profile lists them.'],
   ['The wallet that owns the agent', 'Public for good. The ID belongs to that wallet in the agent registry.'],
   ['The ID number', 'Public for good. It shows on your agent’s card.'],
   ['A fingerprint of your approvals and memory, each hour', 'Coming soon. Only the fingerprint goes on chain, never what you approved, on which site, or what a note says.'],

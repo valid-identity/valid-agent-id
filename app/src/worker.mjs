@@ -6,6 +6,7 @@ import { allowedName } from "./names.mjs";
 import { checkDomain, CHECKS_PER_DAY, describe, noteArrival, payForYear, removeAddress, replyAddress, setAddress } from "./domains.mjs";
 import { agentIdIn, profileOf, REGISTRY } from "./identity.mjs";
 import { ALLOWANCE, dailyCheck, freshHolding, holdersOn, settle, standing, TIERS } from "./holders.mjs";
+import { profileUri, sponsorIds, sponsoring } from "./sponsor.mjs";
 import { CHAIN_ID, offers, paidFor, readsChain, receiptOf, sells } from "./pay.mjs";
 import { sendFromDomain } from "./provider.mjs";
 import { DAILY_REPLIES, footer, MAX_REPLY, replySubject } from "./reply.mjs";
@@ -262,7 +263,8 @@ async function agentProfile(name, env) {
 async function identity(mailbox, request, url, body, env) {
   const known = async () => {
     const row = await registered(mailbox, env);
-    return { uri: `${url.origin}/agents/${mailbox}.json`, wallet: row.wallet, registry: REGISTRY, chain: CHAIN_ID, agentId: row.agent_id ?? null, open: readsChain(env), stopped: row.stopped_at !== null, short: await standing(env, row.wallet) };
+    // "sponsored": Valid registers the ID itself after the agent is first used, and moves it to the owner.
+    return { uri: env.SERVER_URL ? profileUri(env, mailbox) : `${url.origin}/agents/${mailbox}.json`, sponsored: sponsoring(env), wallet: row.wallet, registry: REGISTRY, chain: CHAIN_ID, agentId: row.agent_id ?? null, open: readsChain(env), stopped: row.stopped_at !== null, short: await standing(env, row.wallet) };
   };
   const now = await known();
   if (request.method === "GET" || (request.method === "POST" && now.agentId)) return json(now);
@@ -356,9 +358,10 @@ export default {
     return json({ error: "Not found" }, 404);
   },
 
-  // Every hour: the $VALID balances that agents depend on. See holders.mjs.
+  // Every hour: the $VALID balances that agents depend on (holders.mjs), then the IDs Valid pays for (sponsor.mjs).
+  // Stopping comes first, so a stopped agent does not get an ID in the same run.
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(dailyCheck(env, controller.scheduledTime));
+    ctx.waitUntil(dailyCheck(env, controller.scheduledTime).catch((error) => console.error("holder check failed", error.message)).then(() => sponsorIds(env, controller.scheduledTime)));
   },
 
   async email(message, env) {

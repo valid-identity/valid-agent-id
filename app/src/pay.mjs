@@ -48,7 +48,8 @@ export async function askChain(rpc, method, params) {
     signal: AbortSignal.timeout(10_000),
   });
   const { result, error } = await response.json();
-  if (!response.ok || error) throw new Error("The chain did not answer");
+  // "refused": the node answered and said no. Without it the request may still have gone through.
+  if (!response.ok || error) throw Object.assign(new Error("The chain did not answer"), { refused: Boolean(error) });
   return result;
 }
 export const receiptOf = (tx, rpc) => askChain(rpc, "eth_getTransactionReceipt", [tx]);

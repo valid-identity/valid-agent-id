@@ -77,6 +77,19 @@ CREATE TABLE IF NOT EXISTS identities (
   tx TEXT NOT NULL,
   registered_at INTEGER NOT NULL
 );
+-- An ID that Valid's own wallet registers for an agent and then moves to the owner's wallet. Each step is
+-- kept, so a stopped run is finished later and never registers twice. done_at is set once the owner holds it.
+CREATE TABLE IF NOT EXISTS sponsorships (
+  mailbox TEXT PRIMARY KEY REFERENCES mailboxes(name),
+  register_tx TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  agent_id TEXT,
+  transfer_tx TEXT,
+  transfer_at INTEGER,
+  done_at INTEGER
+);
+-- When a warning to the owner of Valid last went out, so it goes out once a day at most.
+CREATE TABLE IF NOT EXISTS alerts (kind TEXT PRIMARY KEY, sent_at INTEGER NOT NULL);
 -- One row per reply, to keep the daily limits. Not who it went to.
 CREATE TABLE IF NOT EXISTS replies (
   mailbox TEXT NOT NULL REFERENCES mailboxes(name),
