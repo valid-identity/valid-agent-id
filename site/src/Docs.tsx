@@ -1,9 +1,8 @@
 import { REPO_URL } from './agent.ts'
+import { describe } from './access.ts'
 import jobs from './jobs.json'
 
-const ABILITY = Object.fromEntries(jobs.abilities.map((a) => [a.id, a.title.toLowerCase()]))
-const ROLES = Object.values(jobs.roles).map(({ title, about, can }) =>
-  [title, `${about} ${can.length ? `Switched on: ${can.map((id) => ABILITY[id]).join(', ')}.` : 'Nothing that sends or changes anything.'}`])
+const ROLES = [...Object.values(jobs.roles).map((r) => [r.title, `${r.about} ${describe(r)}`]), ['Custom', 'You name it and set every area and switch yourself.']]
 
 const SETTINGS = `{
   "mcpServers": {
@@ -66,8 +65,10 @@ export default function Docs() {
         <Rows head={['Command', 'What it does']} rows={COMMANDS} />
 
         <h2 id="roles">Roles and access</h2>
-        <p>Pick a role or switch each ability on or off. Every sign-in waits for your answer, whatever the role. See <a href="/permissions/">Permissions</a> for one sign-in step by step.</p>
+        <p>Pick a role, or make your own. Every sign-in waits for your answer, whatever the role. See <a href="/permissions/">Permissions</a> for one sign-in step by step.</p>
         <Rows head={['Role', 'What it can do']} rows={ROLES} />
+        <h3 id="custom-role">The custom role</h3>
+        <p>A custom role is a small table. There are four areas: email, logins, websites and memory. Each one is set to off, read, or read and write. Two switches sit below: delete, and place orders and pay. Orders only work when websites is set to read and write. Whatever you choose, every reply, sign-in, new account and change on a website still asks you first. Notes are saved without asking, and only you can delete them.</p>
         <p>The agent gets the <a href="/tools/">19 tools</a> that fit the role. None of them reveal a password.</p>
 
         <h2 id="api">Server API</h2>

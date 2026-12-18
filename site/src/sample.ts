@@ -1,7 +1,9 @@
 // The agents made on /start/, kept in this tab only so that /dashboard/ can show them.
 import type { Agent } from './agent.ts'
 
-export type Job = string | { title: string; can: string[] }
+export type Level = 'off' | 'read' | 'write'
+export type Custom = { title: string; access: Record<string, Level>; delete: boolean; orders: boolean }
+export type Job = string | Custom
 export type Sample = { name: string; address: string; job: Job; paused: boolean; connectedAt: null; logins: object[]; notes: object[]; gone: string[] }
 
 const KEY = 'sample-agents'

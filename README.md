@@ -36,7 +36,7 @@ An AI agent that works for you needs accounts that aren't yours. Sharing yours m
 
 1. **Wallet.** Sign in with the wallet that will own the agent. It costs nothing and moves no money.
 2. **Name.** The agent gets an ID card and an email address.
-3. **Access.** Pick a role (Assistant, Researcher, Support or Shopper) or switch each ability on or off.
+3. **Access.** Pick a role (Assistant, Researcher, Support, Shopper or Builder), or set email, logins, websites and memory to off, read, or read and write, and switch deleting and orders on or off.
 4. **Recovery code.** Save it. With your wallet, it brings the agent back on a new computer.
 
 Your Valid page then gives you one message to paste into your AI app. The app adds an entry like this:

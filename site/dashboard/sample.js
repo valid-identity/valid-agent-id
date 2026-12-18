@@ -1,7 +1,7 @@
 // Plays the part of the program on the owner's computer, with sample data that stays in this tab.
 import { DOMAIN } from "../src/agent.ts";
 import { agents, CODE, keep } from "../src/sample.ts";
-import { ABILITIES, cleanJob, CONNECT, HELLO, ROLES } from "./jobs.mjs";
+import { AREAS, cleanJob, CONNECT, HELLO, LEVELS, ROLES, SWITCHES } from "./jobs.mjs";
 
 const COMMAND = "[the command for your computer]"; // A made-up command could be run by mistake.
 const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -17,7 +17,7 @@ function connect({ name }) {
 }
 
 const answers = {
-  state: () => ({ domain: DOMAIN, setup: "/start/", steps: [], roles: ROLES, abilities: ABILITIES, agents: agents().map((a) => ({ ...a, connect: connect(a) })) }),
+  state: () => ({ domain: DOMAIN, setup: "/start/", steps: [], roles: ROLES, areas: AREAS, switches: SWITCHES, levels: LEVELS, agents: agents().map((a) => ({ ...a, connect: connect(a) })) }),
   code: () => ({ code: CODE }),
   emails: (agent, body, query) => {
     const words = (query.get("search") ?? "").toLowerCase();

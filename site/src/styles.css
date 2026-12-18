@@ -129,3 +129,7 @@ fieldset{border:0;margin:0 0 24px;padding:0}legend{padding:0;margin-bottom:8px;f
 .account .agents h3{font-size:1.3rem;margin-bottom:4px;text-transform:capitalize}.account .agents p{margin:2px 0}.account .mail{font:500 15px var(--mono);color:var(--text);overflow-wrap:anywhere}
 .account .held{margin:0 0 18px}.account .warn{color:var(--text);border-left:3px solid var(--text);padding:4px 0 4px 14px;margin:0 0 22px}.account .stopped{font:500 13px var(--mono);text-transform:none;margin-left:12px;color:var(--mute)}
 .account .add h3{font-size:1.15rem;margin-bottom:8px}.account pre{margin:12px 0;padding:14px 18px;background:var(--panel);border:1px solid var(--line);overflow-x:auto}.account pre code{font:500 14px var(--mono);color:var(--text)}.account a{color:var(--text)}
+
+.grid{margin:0 0 16px;padding:12px 0 0;border-top:1px solid var(--pale-line)}.grid legend{font-weight:600;font-size:17px}.grid .small{margin:6px 0 0}
+.levels{display:flex;flex-wrap:wrap;gap:8px}.levels label{margin:0;cursor:pointer}.levels input{position:absolute;opacity:0}.levels span{display:flex;align-items:center;min-height:44px;padding:0 14px;border:1.5px solid var(--hero-ink);font:500 14px var(--mono)}.levels input:checked+span{background:var(--hero-ink);color:var(--hero-btn-ink)}.levels input:focus-visible+span{outline:3px solid var(--deep);outline-offset:3px}
+.access input:disabled+b,.access input:disabled~span{opacity:.6}
