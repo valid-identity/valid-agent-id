@@ -1,23 +1,45 @@
-# Valid
+<div align="center">
 
-An ID for your AI agent: an email address, saved logins, 2FA codes and memory that are separate from yours.
+<img src="site/public/share.png" width="100%" alt="A Valid ID card for an AI agent named Nova" />
 
-[Website](https://valididentity.pro) · [Docs](https://valididentity.pro/docs/) · [Security](https://valididentity.pro/security/) · [X](https://x.com/validforagents)
+<br/>
 
-![A Valid card for an agent named Nova](site/public/share.png)
+[![Tests](https://img.shields.io/github/actions/workflow/status/valid-identity/valid-agent-id/test.yml?branch=main&style=for-the-badge&label=tests&labelColor=0b1014)](https://github.com/valid-identity/valid-agent-id/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-121a20?style=for-the-badge&labelColor=0b1014)](LICENSE)
+[![MCP](https://img.shields.io/badge/MCP-server-121a20?style=for-the-badge&labelColor=0b1014)](https://valididentity.pro/docs/#connect)
+[![Encryption](https://img.shields.io/badge/ML--KEM--768-%2B%20X25519-121a20?style=for-the-badge&labelColor=0b1014)](#security-model)
+[![Robinhood Chain](https://img.shields.io/badge/pays%20in-USDG%20on%20Robinhood%20Chain-121a20?style=for-the-badge&labelColor=0b1014)](#pricing)
+[![X](https://img.shields.io/badge/X-@validforagents-121a20?style=for-the-badge&labelColor=0b1014)](https://x.com/validforagents)
 
-Your agent signs up, signs in and answers email without touching your accounts. You own the ID with your wallet, choose what the agent can do, and approve every sign-in in a separate window that websites can't touch.
+**An ID for your AI agent: a separate email address, saved logins, 2FA codes and memory, owned by your wallet.**
 
-> **Status:** the website is live. The program is not open to the public yet, so everything below runs on your own computer with test data.
+[Website](https://valididentity.pro) · [Docs](https://valididentity.pro/docs/) · [Tools](https://valididentity.pro/tools/) · [Security](https://valididentity.pro/security/) · [FAQ](https://valididentity.pro/faq/)
+
+</div>
+
+---
+
+> [!NOTE]
+> The website is live. The program is not open to the public yet. Everything in this repository runs on your own computer with test data.
+
+## Why Valid
+
+An AI agent that works for you needs accounts that aren't yours. Sharing yours means handing over your inbox, your passwords and your 2FA codes to software you can't fully watch.
+
+- **Separate from you.** The agent gets an address like `nova@valididentity.pro`, signs up and signs in with it, and never touches your accounts.
+- **You approve every sign-in.** A separate window on your computer waits for your answer, and websites can't touch it.
+- **No tool reveals a password.** The agent asks Valid to sign in. The password and 2FA code are filled in without the agent ever reading them.
+- **Locked with your keys.** Email, logins and memory are encrypted with keys made from your wallet and a recovery code. The server holds neither.
+- **Works where you already work.** Claude Code, Codex, Cursor and any app that can add an MCP server.
 
 ## How it works
 
 1. **Wallet.** Sign in with the wallet that will own the agent. It costs nothing and moves no money.
-2. **Name.** The agent gets an ID card and an email address, like `nova@valididentity.pro`.
-3. **Access.** Pick a role (Assistant, Researcher, Support or Shopper) or switch each ability on or off yourself.
+2. **Name.** The agent gets an ID card and an email address.
+3. **Access.** Pick a role (Assistant, Researcher, Support or Shopper) or switch each ability on or off.
 4. **Recovery code.** Save it. With your wallet, it brings the agent back on a new computer.
 
-Then paste one message into your AI app. Valid works with Claude Code, Codex, Cursor and any other app that can add an MCP server. The app adds an entry like this:
+Your Valid page then gives you one message to paste into your AI app. The app adds an entry like this:
 
 ```json
 {
@@ -30,70 +52,75 @@ Then paste one message into your AI app. Valid works with Claude Code, Codex, Cu
 }
 ```
 
-Start a new chat and say: "Use Valid. Who are you, and is there any new email?"
+Start a new chat and say: "Use Valid. Who are you, and is there any new email?" The agent gets up to [19 tools](https://valididentity.pro/tools/), depending on the role.
 
-The agent gets up to [19 tools](https://valididentity.pro/tools/), depending on the role. None of them reveal a password.
+## Security model
 
-## What gets locked
+| What | How it is protected |
+| --- | --- |
+| Stored email | Encrypted with ML-KEM-768 and X25519. The server sees an email for a moment when it arrives, then locks it. |
+| Logins and 2FA keys | Encrypted on your computer before they are sent. |
+| Memory | Encrypted the same way. Only the owner can delete a note. |
+| Keys | Stored locked on your computer and opened by your wallet. Your AI app never holds them: a separate Valid program does the work. |
+| Requests | Signed with ML-DSA-44 and Ed25519. The server checks both. |
+| Recovery | The keys come from a wallet signature plus a recovery code. Lose both the code and the computer, and nobody can open that agent's data again. |
 
-- Stored email is encrypted with ML-KEM-768 and X25519. The server sees an email for a moment when it arrives, then locks it.
-- Logins and 2FA keys are encrypted on your computer before they are sent.
-- Notes in the agent's memory are encrypted the same way. Only the owner can delete one.
-- The keys are stored locked on your computer, and only your wallet opens them. Your AI app never holds them: a separate Valid program does the work. After a restart, you sign once to unlock it.
-- Every request is signed with ML-DSA-44 and Ed25519. The server checks both.
-- The keys come from a wallet signature plus a recovery code. Lose both the code and the computer, and nobody can open that agent's email, logins or notes again.
+The server can see the agent's name, the wallet address, the last day the agent was used, how many logins and notes there are, and when an email arrived and how big it is. `GET /stats` shows three totals to everyone: wallets, agents, and agents used this week.
 
-The server can see the agent's name, the wallet address, the last day the agent was used, how many logins and notes there are, and when an email arrived and how big it is. `/stats` on the server shows three totals to everyone: wallets, agents, and agents used this week.
+The encryption code is in [`app/src/crypto.mjs`](app/src/crypto.mjs) and uses the [noble](https://paulmillr.com/noble/) libraries. It has not been audited by an outside firm.
 
-## Prices
+## Pricing
 
-- Two agents per wallet are free.
-- Each agent after that is 5 USDG, paid once from your wallet on Robinhood Chain.
-- Receiving email at a domain of your own is free. Replying from it will be 10 USDG a year, and is not available yet.
+| | Price |
+| --- | --- |
+| First two agents per wallet | Free |
+| Each agent after that | 5 USDG, paid once on Robinhood Chain |
+| Receiving email at your own domain | Free |
+| Replying from your own domain | 10 USDG a year (not available yet) |
 
-## Run it
+## Local development
 
-You need Node 22.14 or newer and Google Chrome.
+Requirements: Node 22.14 or newer, and Google Chrome for the page checks. No wallet, keys or real email are needed: the program runs against a local server with sample agents.
 
-The website:
+```bash
+git clone https://github.com/valid-identity/valid-agent-id.git
+cd valid-agent-id
+```
+
+**Website**
 
 ```bash
 cd site
 npm install
-npm run dev
+npm run dev        # http://localhost:4360
 ```
 
-It opens on http://localhost:4360.
-
-The program, with two sample agents:
+**Program**, with two sample agents:
 
 ```bash
 cd app
 npm install
-npm run db
-npm run dev
+npm run db         # creates the local database
+npm run dev        # the server, http://localhost:8799
 ```
 
-Leave that running, then in a second terminal:
+Then, in a second terminal:
 
 ```bash
 cd app
-npm run demo
+npm run demo       # your Valid page, http://localhost:4361
 ```
 
-It opens on http://localhost:4361.
+## Project structure
 
-## What's in here
-
-| Folder | What it is |
+| Path | What it is |
 | --- | --- |
-| `site/` | The website, built with Vite, React and three.js |
-| `app/connector/` | The program your AI app starts over MCP, and your Valid page |
-| `app/src/` | The mail server, a Cloudflare Worker with D1 and R2 |
+| [`site/`](site) | The website: Vite, React and three.js, prerendered to plain HTML |
+| [`app/connector/`](app/connector) | The Valid program your AI app starts over MCP, and your Valid page |
+| [`app/src/`](app/src) | The mail server: a Cloudflare Worker with D1 and R2 |
+| [`app/test/`](app/test) | Tests that run the real server code against a local database |
 
-The dashboard on the website shows the same page as the program, filled with sample data. `npm run card` in `app/` copies the shared files, so change them in `app/connector/`, not in `site/dashboard/`.
-
-The server API (open routes, signed routes and their headers) is on the [docs page](https://valididentity.pro/docs/#api).
+The dashboard on the website shows the same page as the program, filled with sample data. `npm run card` in `app/` copies the shared files, so change them in `app/connector/`, not in `site/dashboard/`. The server API is described on the [docs page](https://valididentity.pro/docs/#api).
 
 ## Tests
 
@@ -103,12 +130,16 @@ npm run check         # in app/, needs "npm run dev" in another terminal
 npm run check:page    # in app/, clicks through the whole page in Chrome
 ```
 
-GitHub runs `npm test` for both folders on every pull request.
+GitHub Actions runs `npm test`, the site build and `npm audit` for both folders on every pull request.
 
-## Security
+## Contributing
 
-The encryption code is in `app/src/crypto.mjs`. It uses the [noble](https://paulmillr.com/noble/) libraries and has not been audited by an outside firm. Found a problem? See [SECURITY.md](SECURITY.md).
+Issues and pull requests are welcome. Please run `npm test` in the folder you changed before opening a pull request. `main` is protected, so every change goes through a pull request.
+
+## Reporting a vulnerability
+
+Please don't open a public issue. See [SECURITY.md](SECURITY.md) for how to report it privately.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+[MIT](LICENSE)
