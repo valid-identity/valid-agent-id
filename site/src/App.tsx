@@ -1,7 +1,7 @@
 import { useEffect, useState, type ComponentType } from 'react'
 import { toAgent } from './agent.ts'
 import { ASKED } from './asked.ts'
-import { Brand } from './Brand.tsx'
+import { Brand, Social } from './Brand.tsx'
 import Field from './Field.tsx'
 import Home, { Hero } from './Home.tsx'
 import Permissions from './Permissions.tsx'
@@ -36,6 +36,7 @@ export default function App({ path }: { path: string }) {
           <header>
             <Brand />
             <nav aria-label="Main">{PAGES.filter((p) => p.nav).map((p) => <a key={p.path} href={p.path} aria-current={p === page ? 'page' : undefined}>{p.nav}</a>)}</nav>
+            <Social />
             {known ? <a className="btn" href="/dashboard/">Dashboard</a> : <a className="btn" href="/start/">Sign in</a>}
           </header>
           {home ? <Hero /> : start ? <Setup /> : <div className="top"><h1>{title}</h1><p className="lead">{lead}</p></div>}
@@ -50,7 +51,7 @@ export default function App({ path }: { path: string }) {
       )}
       <footer>
         <div className="wrap">
-          <div><Brand /><p>An ID for AI agents: a name, an email address, saved logins, 2FA codes and memory. The ID belongs to your wallet, and you approve what your agent does.</p></div>
+          <div><Brand /><p>An ID for AI agents: a name, an email address, saved logins, 2FA codes and memory. The ID belongs to your wallet, and you approve what your agent does.</p><Social /></div>
           <nav aria-label="Footer">{PAGES.map((p) => <a key={p.path} href={p.path}>{p.nav || (p.path === '/' ? 'Home' : 'Sign in')}</a>)}</nav>
           <small>© 2026 Valid. Released under the MIT License.</small>
         </div>

@@ -1,5 +1,8 @@
 export const DOMAIN = 'valididentity.pro'
 export const ORIGIN: string = 'https://valididentity.pro' // search engines and shared links need it
+export const X_HANDLE = 'validforagents'
+export const X_URL = `https://x.com/${X_HANDLE}`
+export const REPO_URL = 'https://github.com/valid-identity/valid-agent-id'
 
 export const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 

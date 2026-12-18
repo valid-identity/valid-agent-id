@@ -1,4 +1,4 @@
-import { ORIGIN } from './agent.ts'
+import { ORIGIN, X_HANDLE } from './agent.ts'
 import { ASKED } from './asked.ts'
 
 export const PAGES = [
@@ -29,7 +29,7 @@ export function head(path: string) {
     page === MISSING && meta('name', 'robots', 'noindex'),
     meta('property', 'og:type', 'website'), meta('property', 'og:site_name', 'Valid'),
     meta('property', 'og:title', page.title), meta('property', 'og:description', page.description),
-    meta('name', 'twitter:card', 'summary_large_image'), meta('name', 'twitter:site', '@valididentity'),
+    meta('name', 'twitter:card', 'summary_large_image'), meta('name', 'twitter:site', `@${X_HANDLE}`),
     ORIGIN && page.path && `<link rel="canonical" href="${ORIGIN}${page.path}">`,
     ORIGIN && meta('property', 'og:url', ORIGIN + page.path),
     ORIGIN && meta('property', 'og:image', `${ORIGIN}/share.png`), ORIGIN && meta('property', 'og:image:alt', 'A Valid ID card for an AI agent'),
