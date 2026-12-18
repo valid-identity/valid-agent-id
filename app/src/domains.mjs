@@ -1,8 +1,8 @@
 // An address on a domain of the owner, such as admin@protela.com. Email to it is forwarded here by the
 // owner's own provider, which is free and needs nothing from us. Answering from it needs proof, and is paid
-// per domain and year. That part only exists while we can send from other domains.
+// per domain and year, or included for wallets holding 5M $VALID. That part only exists while we can send from other domains.
 import { getDomain } from "tldts";
-import { payment, sells } from "./pay.mjs";
+import { payment, sellsDomains } from "./pay.mjs";
 import { canSendFromDomains, domainSigned, forgetDomain, hasRecord, registerDomain } from "./provider.mjs";
 import { isAddress } from "./sender.mjs";
 
@@ -27,11 +27,12 @@ export async function describe(env, mailbox) {
   if (!row) return offer;
   const { address, domain, wallet } = row;
   const until = await paidUntil(env, domain, wallet);
+  const included = Boolean((await env.DB.prepare("SELECT domain FROM holdings WHERE wallet = ?").bind(wallet).first())?.domain);
   return {
-    ...offer, address, domain,
+    ...offer, address, domain, included,
     arrived: Boolean(row.arrived_at), proven: Boolean(row.proven_at), paidUntil: until,
-    canReply: offer.offered && Boolean(row.proven_at) && until > Date.now(),
-    canPay: offer.offered && Boolean(row.proven_at) && until < Date.now() + RENEW_MS,
+    canReply: offer.offered && Boolean(row.proven_at) && (included || until > Date.now()),
+    canPay: offer.offered && Boolean(row.proven_at) && !included && until < Date.now() + RENEW_MS,
     records: !row.tokens ? [] : [
       { type: "TXT", name: `${PROOF}.${domain}`, value: row.proof },
       ...JSON.parse(row.tokens).map((token) => ({ type: "CNAME", name: `${token}._domainkey.${domain}`, value: `${token}.dkim.amazonses.com` })),
@@ -100,7 +101,7 @@ export async function payForYear(env, mailbox) {
      WHERE tx = (SELECT tx FROM payments WHERE wallet = ?2 AND kind = 'domain' AND used_for IS NULL LIMIT 1)`,
   ).bind(domain, wallet, now, YEAR_MS).run();
   if (used.meta.changes) return { status: 200, body: await describe(env, mailbox) };
-  if (!sells(env)) return refuse("Paying is not open yet", 403);
+  if (!sellsDomains(env)) return refuse("Paying is not open yet", 403);
   return { status: 402, body: { error: "A year has to be paid for", pay: { ...payment(env, env.DOMAIN_PRICE), from: wallet } } };
 }
 

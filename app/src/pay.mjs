@@ -1,5 +1,7 @@
 // What things cost, and how the server sees that they were paid: a USDG transfer on Robinhood Chain.
-export const FREE_AGENTS = 2;
+export const FREE_AGENTS = 1;
+// Packs of agents, paid once. Holders of $VALID get agents without paying, see holders.mjs.
+export const PACKS = [{ agents: 1, price: "3" }, { agents: 5, price: "10" }, { agents: 10, price: "15" }];
 export const CHAIN_ID = 4663;
 export const USDG = "0x5fc5360d0400a0fd4f2af552add042d716f1d168";
 const DECIMALS = 6;
@@ -14,6 +16,10 @@ export const readsChain = (env) => Boolean(env.RPC_URL) && (env.MAIL_DOMAIN === 
 // Nothing is sold without a wallet to receive it.
 export const sells = (env) => Boolean(env.PAY_TO) && readsChain(env);
 export const payment = (env, price) => ({ price, to: env.PAY_TO, token: USDG, chain: CHAIN_ID });
+export const offers = (env) => PACKS.map(({ agents, price }) => ({ agents, ...payment(env, price) }));
+// The amount is the only thing that says what a payment is for. A domain year that costs the same as a
+// pack would be read as the pack, so domain years are not sold until one of the two prices changes.
+export const sellsDomains = (env) => sells(env) && Boolean(env.DOMAIN_PRICE) && !PACKS.some(({ price }) => inUnits(price) === inUnits(env.DOMAIN_PRICE));
 
 // The wallet that sent exactly the price to "payTo" in this transaction. Whoever reports the transaction
 // gets nothing: the wallet that paid does. The amount says what it is for, so a stranger who reports
@@ -26,22 +32,23 @@ export function payerIn(receipt, { payTo, price }) {
 }
 
 export function paidFor(receipt, env) {
-  const prices = { agent: env.AGENT_PRICE, domain: env.DOMAIN_PRICE };
-  for (const [kind, price] of Object.entries(prices)) {
+  const prices = [...PACKS.map(({ agents, price }) => ({ kind: "agent", agents, price })), ...(sellsDomains(env) ? [{ kind: "domain", agents: 0, price: env.DOMAIN_PRICE }] : [])];
+  for (const { kind, agents, price } of prices) {
     const wallet = payerIn(receipt, { payTo: env.PAY_TO, price });
-    if (wallet) return { kind, wallet };
+    if (wallet) return { kind, agents, wallet };
   }
   return null;
 }
 
-export async function receiptOf(tx, rpc) {
+export async function askChain(rpc, method, params) {
   const response = await fetch(rpc, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getTransactionReceipt", params: [tx] }),
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     signal: AbortSignal.timeout(10_000),
   });
   const { result, error } = await response.json();
   if (!response.ok || error) throw new Error("The chain did not answer");
   return result;
 }
+export const receiptOf = (tx, rpc) => askChain(rpc, "eth_getTransactionReceipt", [tx]);

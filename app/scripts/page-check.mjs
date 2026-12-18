@@ -43,12 +43,13 @@ await new Promise((ready, fail) => node.once("error", fail).listen(8798, "127.0.
 const word = (hex) => hex.slice(2).toLowerCase().padStart(64, "0");
 const till = `0x${"ab".repeat(20)}`;
 
-// Its own server, with the pretend Amazon switched on, so the part on the roadmap keeps being tested.
+// Its own server, with the pretend Amazon switched on, so the part on the roadmap keeps being tested. A domain year
+// costs 12 here, because the server does not sell years at the price of a pack (3, 10 or 15).
 const PORT = "8797";
 process.env.VALID_SERVER = process.env.SERVER = `http://localhost:${PORT}`;
 const wrangler = ["--yes", "wrangler@4.169.1"];
 execFileSync("npx", [...wrangler, "d1", "execute", "DB", "--local", "--persist-to", join(dir, "db"), "--file", "schema.sql"], { stdio: "ignore" });
-const server = spawn("npx", [...wrangler, "dev", "--port", PORT, "--persist-to", join(dir, "db"), "--var", "PRETEND_SES:on"], { stdio: "ignore", detached: true });
+const server = spawn("npx", [...wrangler, "dev", "--port", PORT, "--persist-to", join(dir, "db"), "--var", "PRETEND_SES:on", "--var", "DOMAIN_PRICE:12"], { stdio: "ignore", detached: true });
 const stopServer = () => { try { process.kill(-server.pid, "SIGTERM"); } catch { /* Already gone. */ } };
 process.once("exit", stopServer);
 for (let tries = 0; !(await fetch(process.env.SERVER).catch(() => null)); tries += 1) {
@@ -298,9 +299,35 @@ try {
     await tab.getByRole("button", { name: "Continue" }).click();
     await tab.getByRole("tab", { name: "Email" }).click();
   };
+  // The second one costs money: the free agent is in use. A payment that was refused, or is slow, or whose page was closed.
+  await create(second, /Support/);
+  await tab.getByText("Your free agent is in use").waitFor();
+  assert.deepEqual(await tab.locator(".pay .btn").allInnerTexts(), ["1 agent for 3 USDG", "5 agents for 10 USDG", "10 agents for 15 USDG"]);
+  assert.equal(await tab.locator(".pay").getByText(/^Or hold \$VALID/).count(), 0); // Holder tiers are off here.
+  await shot("pay");
+  await tab.getByRole("button", { name: "Cancel" }).click();
+  assert.deepEqual([listAgents().length, chain.asked], [1, 0]);
+  await tab.getByRole("button", { name: /^Create / }).click();
+  await tab.getByRole("button", { name: "1 agent for 3 USDG" }).click();
+  await tab.getByText("You canceled the payment. Nothing was paid").waitFor();
+  assert.deepEqual([listAgents().length, chain.asked], [1, 0]);
+  refusePayment = false; sentByWallet.length = 0; chain.slow = 99;
+  await tab.getByRole("button", { name: /^Create / }).click();
+  await tab.getByRole("button", { name: "1 agent for 3 USDG" }).click();
+  await tab.getByText("Waiting for Robinhood Chain").waitFor();
+  while (chain.slow > 97) await tab.waitForTimeout(100);
+  const [[, [switched]], [, [added]], [, [sentTx]]] = sentByWallet;
+  assert.deepEqual([switched.chainId, added.chainName, sentTx.to], ["0x1237", "Robinhood Chain", "0x5fc5360d0400a0fd4f2af552add042d716f1d168"]);
+  assert.equal(sentTx.data, `0xa9059cbb${word(till)}${(3_000_000).toString(16).padStart(64, "0")}`);
+  await tab.reload(); // Closed in the middle. The payment is remembered, so it is not asked again.
+  await unlock();
+  chain.slow = 0;
   await create(second, /Support/);
   await finish();
   await tab.getByText(`No email yet. Send one to ${second}@mail.test`).waitFor();
+  assert.deepEqual([listAgents().length, sentByWallet.length], [2, 3]);
+  assert.ok(!readdirSync(process.env.VALID_HOME).includes("payment"));
+  pass("a second agent is paid from the wallet with a pack, and a payment is never lost or asked twice");
   assert.deepEqual(listAgents(), [address, `${second}@mail.test`]);
   assert.notEqual((await readMailbox(`${second}@mail.test`)).code, code);
   await tab.getByRole("tab", { name: "Logins" }).click();
@@ -321,30 +348,14 @@ try {
   await shot("two-agents");
   pass("two agents live side by side, each with its own role, code, email and logins");
 
-  // The third one costs money. A payment that was refused, or is slow, or whose page was closed.
+  // The third one is paid the same way, with the pack of one.
   await create(`budi-${tag}`, /Shopper/);
-  await tab.getByText("One more costs 5 USDG").waitFor();
-  await shot("pay");
-  await tab.getByRole("button", { name: "Pay 5 USDG" }).click();
-  await tab.getByText("You canceled the payment. Nothing was paid").waitFor();
-  assert.deepEqual([listAgents().length, chain.asked], [2, 0]);
-  refusePayment = false; sentByWallet.length = 0; chain.slow = 99;
-  await tab.getByRole("button", { name: /^Create / }).click();
-  await tab.getByRole("button", { name: "Pay 5 USDG" }).click();
-  await tab.getByText("Waiting for Robinhood Chain").waitFor();
-  while (chain.slow > 97) await tab.waitForTimeout(100);
-  const [[, [switched]], [, [added]], [, [sentTx]]] = sentByWallet;
-  assert.deepEqual([switched.chainId, added.chainName, sentTx.to], ["0x1237", "Robinhood Chain", "0x5fc5360d0400a0fd4f2af552add042d716f1d168"]);
-  assert.equal(sentTx.data, `0xa9059cbb${word(till)}${(5_000_000).toString(16).padStart(64, "0")}`);
-  await tab.reload(); // Closed in the middle. The payment is remembered, so it is not asked again.
-  await unlock();
-  chain.slow = 0;
-  await create(`budi-${tag}`, /Shopper/);
+  await tab.getByRole("button", { name: "1 agent for 3 USDG" }).click();
   await finish();
   await tab.getByText(`No email yet. Send one to budi-${tag}`).waitFor();
-  assert.deepEqual([listAgents().length, sentByWallet.length], [3, 3]);
-  assert.ok(!readdirSync(process.env.VALID_HOME).includes("payment"));
-  pass("a third agent is paid from the wallet, and a payment is never lost or asked twice");
+  assert.deepEqual([listAgents().length, sentByWallet.length], [3, 6]);
+  assert.equal(sentByWallet.at(-1)[1][0].data, `0xa9059cbb${word(till)}${(3_000_000).toString(16).padStart(64, "0")}`);
+  pass("a third agent is paid with a pack, and the answer lists every pack");
   // The third agent gets an address on a domain of the owner. Names under .test count as proven here.
   const domain = `protela-${tag}.test`;
   // First as it is without Amazon: one step, no records, no price.
@@ -367,19 +378,19 @@ try {
   await tab.getByText("Waiting for the first email").waitFor();
   assert.equal(await tab.locator(".records li").count(), 4);
   await shot("domain-records");
-  assert.equal(await tab.getByRole("button", { name: /Pay 10 USDG/ }).count(), 0);
+  assert.equal(await tab.getByRole("button", { name: /Pay 12 USDG/ }).count(), 0);
   execFileSync(process.execPath, ["scripts/send-test-email.mjs", `budi-${tag}@mail.test`, "To your own domain", "Hello admin"], { env: { ...process.env, TO_HEADER: `admin@${domain}` } });
   await tab.getByRole("button", { name: "Check the records" }).click();
   await tab.getByText("Works", { exact: true }).waitFor();
   const real = account;
   account = privateKeyToAccount(generatePrivateKey());
-  await tab.getByRole("button", { name: /Pay 10 USDG/ }).click();
+  await tab.getByRole("button", { name: /Pay 12 USDG/ }).click();
   await tab.getByText("Use the wallet that owns").waitFor();
   account = real;
-  await tab.getByRole("button", { name: /Pay 10 USDG/ }).click();
+  await tab.getByRole("button", { name: /Pay 12 USDG/ }).click();
   await tab.getByText(/Until \w+ \d+, 20\d\d/).waitFor();
-  assert.equal(sentByWallet.at(-1)[1][0].data, `0xa9059cbb${word(till)}${(10_000_000).toString(16).padStart(64, "0")}`);
-  assert.equal(await tab.getByRole("button", { name: /Pay 10 USDG/ }).count(), 0);
+  assert.equal(sentByWallet.at(-1)[1][0].data, `0xa9059cbb${word(till)}${(12_000_000).toString(16).padStart(64, "0")}`);
+  assert.equal(await tab.getByRole("button", { name: /Pay 12 USDG/ }).count(), 0);
   await shot("domain-paid");
   for (const width of [375, 1280]) {
     await tab.setViewportSize({ width, height: 860 });

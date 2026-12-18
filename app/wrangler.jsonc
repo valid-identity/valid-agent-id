@@ -7,10 +7,13 @@
   // refuses to run with this test value on a real domain. CLAIMS_PER_DAY and DOMAINS_PER_DAY go away then too, and DAILY_REPLIES_TOTAL becomes 90.
   // PAY_TO and RPC_URL here are a made-up wallet and the fake chain of the local tests. Live they become a
   // wallet used for nothing else and the owner's own provider (the public node refuses Workers). Prices are in
-  // USDG and must differ: an agent is paid once, a domain per year. Own domains also need SES_KEY_ID,
+  // USDG. Agent packs are priced in src/pay.mjs. DOMAIN_PRICE is per year and must differ from every pack price,
+  // or domain years are not sold. VALID_TOKEN, the $VALID address, turns on holder tiers once the token exists. Own domains also need SES_KEY_ID,
   // SES_SECRET and SES_REGION as secrets. Without any of these nothing is sold.
   // SITE_ORIGIN lists the website addresses that may read the account page in a browser. Live: https://valididentity.pro.
-  "vars": { "AGENT_PRICE": "5", "DOMAIN_PRICE": "10", "PAY_TO": "0xabababababababababababababababababababab", "RPC_URL": "http://127.0.0.1:8798", "MAIL_DOMAIN": "mail.test", "SERVER_SECRET": "local-test-only", "DAILY_REPLIES_TOTAL": 90000, "CLAIMS_PER_DAY": 10000, "DOMAINS_PER_DAY": 10000, "SITE_ORIGIN": "http://localhost:4360,http://localhost:4361" },
+  "vars": { "DOMAIN_PRICE": "10", "PAY_TO": "0xabababababababababababababababababababab", "RPC_URL": "http://127.0.0.1:8798", "MAIL_DOMAIN": "mail.test", "SERVER_SECRET": "local-test-only", "DAILY_REPLIES_TOTAL": 90000, "CLAIMS_PER_DAY": 10000, "DOMAINS_PER_DAY": 10000, "SITE_ORIGIN": "http://localhost:4360,http://localhost:4361" },
+  // Reads the $VALID balances that agents depend on (src/holders.mjs).
+  "triggers": { "crons": ["17 * * * *"] },
   "send_email": [{ "name": "EMAIL" }],
   "d1_databases": [{ "binding": "DB", "database_name": "valid-mail", "database_id": "00000000-0000-0000-0000-000000000000" }],
   "r2_buckets": [{ "binding": "MAIL", "bucket_name": "valid-mail" }]

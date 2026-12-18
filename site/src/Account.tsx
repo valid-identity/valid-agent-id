@@ -7,8 +7,9 @@ const SERVER: string = import.meta.env.VITE_VALID_SERVER ?? ''
 const MAIL_DOMAIN: string = import.meta.env.VITE_VALID_DOMAIN ?? DOMAIN
 const KEPT = 'valid.account'
 
-type Agent = { name: string; address: string; agentId: string | null; activeDay: number; emails: number; logins: number; notes: number }
-type Account = { wallet: string; agents: Agent[]; allowance: number }
+type Agent = { name: string; address: string; agentId: string | null; activeDay: number; emails: number; logins: number; notes: number; stopped: boolean }
+// holding is only sent once the $VALID token exists. short is set while the wallet has more agents than it may use.
+type Account = { wallet: string; agents: Agent[]; allowance: number; holding?: { agents: number; domain: boolean } | null; short: { stopsAt: number } | null }
 type Session = { token: string; until: number }
 
 // The same words the server checks. Signing them proves the wallet and opens nothing.
@@ -19,6 +20,16 @@ const short = (wallet: string) => `${wallet.slice(0, 6)}…${wallet.slice(-4)}`
 const today = () => Math.floor(Date.now() / 86_400_000)
 const lastUsed = (day: number) => (!day ? 'Not used yet' : day === today() ? 'Used today' : day === today() - 1 ? 'Used yesterday' : `Used ${today() - day} days ago`)
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+// While a wallet has more agents than it may use: first a day of warning, then the newest extra agents stop.
+function ShortWarning({ account, stopsAt }: { account: Account; stopsAt: number }) {
+  const fix = account.holding !== undefined ? 'Add $VALID or buy a pack on your computer' : 'Buy a pack on your computer'
+  return (
+    <p className="warn" role="alert">{account.agents.some((a) => a.stopped)
+      ? `Some agents are stopped: this wallet has more agents than it may use. Email still arrives, logins and memory are kept. ${fix}, and they are back on.`
+      : `This wallet has more agents than it may use. On ${new Date(stopsAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}, the newest extra agents stop. ${fix} before then, and they stay on.`}</p>
+  )
+}
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const answer = await fetch(`${SERVER}${path}`, init)
@@ -93,10 +104,12 @@ export default function Account() {
       </div>
       {busy && <p className="note" role="status">{busy}</p>}
       {problem && !busy && <p className="note" role="alert">{problem}</p>}
+      {account?.short && <ShortWarning account={account} stopsAt={account.short.stopsAt} />}
+      {account?.holding && <p className="held">Your $VALID gives {plural(account.holding.agents, 'agent')}{account.holding.domain ? ' and replies from your own domain' : ''}.</p>}
       {account && (account.agents.length ? (
         <ul className="agents">{account.agents.map((a) => (
           <li key={a.name}>
-            <h3>{a.name}</h3>
+            <h3>{a.name}{a.stopped && <span className="stopped">Stopped</span>}</h3>
             <p className="mail">{a.address}</p>
             <p>{a.agentId ? `Robinhood Chain ID #${a.agentId}` : 'No Robinhood Chain ID yet'} · {lastUsed(a.activeDay)}</p>
             <p>{plural(a.emails, 'email')} · {plural(a.logins, 'login')} · {plural(a.notes, 'note')}</p>

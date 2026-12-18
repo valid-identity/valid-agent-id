@@ -4,20 +4,31 @@ CREATE TABLE IF NOT EXISTS mailboxes (
   box_key TEXT NOT NULL,
   auth_key TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  active_day INTEGER NOT NULL DEFAULT 0 -- The last day it was used, as days since 1970. Only for counting.
+  active_day INTEGER NOT NULL DEFAULT 0, -- The last day it was used, as days since 1970. Only for counting.
+  stopped_at INTEGER -- Set while the wallet has more agents than it may use. Email still arrives.
 );
 CREATE INDEX IF NOT EXISTS mailboxes_by_wallet ON mailboxes (wallet);
--- One row per payment. The transaction is the key, so it counts once. "kind" is agent (one more agent)
+-- One row per payment. The transaction is the key, so it counts once. "kind" is agent (a pack of "agents")
 -- or domain (a year of answering from an own domain, which fills in used_for and ends_at once it is used).
 CREATE TABLE IF NOT EXISTS payments (
   tx TEXT PRIMARY KEY,
   wallet TEXT NOT NULL,
   kind TEXT NOT NULL,
+  agents INTEGER NOT NULL DEFAULT 0,
   paid_at INTEGER NOT NULL,
   used_for TEXT,
   ends_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS payments_by_wallet ON payments (wallet);
+-- What the wallet's $VALID gives, from the last time its balance was read: how many agents, and
+-- whether answering from an own domain is included. short_since is set while it has more agents than that.
+CREATE TABLE IF NOT EXISTS holdings (
+  wallet TEXT PRIMARY KEY,
+  agents INTEGER NOT NULL DEFAULT 0,
+  domain INTEGER NOT NULL DEFAULT 0,
+  checked_at INTEGER,
+  short_since INTEGER
+);
 -- A domain that a wallet wants to use. proven_at is filled in while its records are there.
 CREATE TABLE IF NOT EXISTS domains (
   domain TEXT NOT NULL,

@@ -26,8 +26,8 @@ async function call(mailbox, path, method = "GET", body) {
     headers: { "x-mailbox": mailbox.name, "x-time": String(time), "x-signature": signRequest(mailbox.authSecret, method, path, time, body) },
   }).catch(() => { throw new SafeError("The Valid server cannot be reached right now"); });
   if (!response.ok) {
-    const { error, pay } = await response.json().catch(() => ({}));
-    throw Object.assign(new SafeError(error ?? `Server answered ${response.status}`), { status: response.status, pay });
+    const { error, pay, stopped } = await response.json().catch(() => ({}));
+    throw Object.assign(new SafeError(error ?? `Server answered ${response.status}`), { status: response.status, pay, stopped: stopped === true });
   }
   return response;
 }

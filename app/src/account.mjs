@@ -2,6 +2,7 @@
 // Signing in only proves the wallet. Nothing here can open email, logins or notes: those keys
 // are made from a different signature, on the owner's own computer.
 import { verifyMessage } from "viem";
+import { ALLOWANCE, holdersOn, standing } from "./holders.mjs";
 
 const SESSION_MS = 24 * 60 * 60_000;
 const SIGN_WINDOW_MS = 5 * 60_000;
@@ -32,18 +33,22 @@ export async function walletOf(header, env, tag) {
 }
 
 // Only what the server knows anyway: names, dates and counts, never what is inside.
-export async function accountOf(wallet, env, freeAgents) {
+export async function accountOf(wallet, env) {
   const { results } = await env.DB.prepare(
-    `SELECT name, created_at AS since, active_day AS activeDay, agent_id AS agentId,
+    `SELECT name, created_at AS since, active_day AS activeDay, agent_id AS agentId, stopped_at IS NOT NULL AS stopped,
        (SELECT COUNT(*) FROM messages WHERE mailbox = name AND sent = 0) AS emails,
        (SELECT COUNT(*) FROM logins WHERE mailbox = name) AS logins,
        (SELECT COUNT(*) FROM notes WHERE mailbox = name) AS notes
-     FROM mailboxes LEFT JOIN identities ON mailbox = name WHERE wallet = ? ORDER BY created_at`,
+     FROM mailboxes LEFT JOIN identities ON mailbox = name WHERE wallet = ? ORDER BY created_at, name`,
   ).bind(wallet).all();
-  const { paid } = await env.DB.prepare("SELECT COUNT(*) AS paid FROM payments WHERE wallet = ? AND kind = 'agent'").bind(wallet).first();
+  const { allowance } = await env.DB.prepare(`SELECT ${ALLOWANCE} AS allowance`).bind(wallet).first();
+  // The $VALID part shows only once the token exists.
+  const holding = holdersOn(env) ? await env.DB.prepare("SELECT agents, domain = 1 AS domain, checked_at AS checkedAt FROM holdings WHERE wallet = ? AND checked_at IS NOT NULL").bind(wallet).first() : null;
   return {
     wallet,
-    agents: results.map((agent) => ({ ...agent, address: `${agent.name}@${env.MAIL_DOMAIN}` })),
-    allowance: freeAgents + paid,
+    agents: results.map((agent) => ({ ...agent, stopped: Boolean(agent.stopped), address: `${agent.name}@${env.MAIL_DOMAIN}` })),
+    allowance,
+    ...(holdersOn(env) && { holding: holding ? { ...holding, domain: Boolean(holding.domain) } : null }),
+    short: await standing(env, wallet),
   };
 }

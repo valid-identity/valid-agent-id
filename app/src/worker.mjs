@@ -5,7 +5,8 @@ import { bytesToHex, claimMessage, hexToBytes, seal, verifyRequest } from "./cry
 import { allowedName } from "./names.mjs";
 import { checkDomain, CHECKS_PER_DAY, describe, noteArrival, payForYear, removeAddress, replyAddress, setAddress } from "./domains.mjs";
 import { agentIdIn, profileOf, REGISTRY } from "./identity.mjs";
-import { CHAIN_ID, FREE_AGENTS, paidFor, payment, readsChain, receiptOf, sells } from "./pay.mjs";
+import { ALLOWANCE, dailyCheck, freshHolding, holdersOn, settle, standing, TIERS } from "./holders.mjs";
+import { CHAIN_ID, offers, paidFor, readsChain, receiptOf, sells } from "./pay.mjs";
 import { sendFromDomain } from "./provider.mjs";
 import { DAILY_REPLIES, footer, MAX_REPLY, replySubject } from "./reply.mjs";
 import { isAddress, provenSender } from "./sender.mjs";
@@ -62,15 +63,22 @@ async function takeTurn(request, env, kind, limit) {
   return turn.meta.changes > 0;
 }
 
-// Two agents per wallet are free. Every payment adds one.
-const ROOM = `(SELECT COUNT(*) FROM mailboxes WHERE wallet = ?1) < ${FREE_AGENTS} + (SELECT COUNT(*) FROM payments WHERE wallet = ?1 AND kind = 'agent')`;
+// One free agent per wallet, more for $VALID holders, and every pack adds to that. See holders.mjs.
+const ROOM = `(SELECT COUNT(*) FROM mailboxes WHERE wallet = ?1) < ${ALLOWANCE}`;
+const STOPPED = "This agent is stopped: its wallet has more agents than its $VALID or packs allow. Email still arrives. The owner can buy a pack or add $VALID on their Valid page, and it is back on";
 
 // Why this wallet cannot have this name now, or null.
-async function refusal(name, wallet, env) {
+async function refusal(name, wallet, request, env) {
   if (await env.DB.prepare("SELECT 1 FROM mailboxes WHERE name = ?").bind(name).first()) return json({ error: "This name is taken. If it is yours, use your recovery code" }, 409);
-  if ((await env.DB.prepare(`SELECT ${ROOM} AS room`).bind(wallet).first()).room) return null;
-  if (!sells(env)) return json({ error: `This wallet already has ${FREE_AGENTS} agents. More than that is not possible yet` }, 403);
-  return json({ error: "One more agent has to be paid for", pay: payment(env, env.AGENT_PRICE) }, 402);
+  const room = async () => (await env.DB.prepare(`SELECT ${ROOM} AS room`).bind(wallet).first()).room;
+  if (await room()) return null;
+  if (await freshHolding(env, wallet, () => takeTurn(request, env, "holding", PAYMENT_CHECKS_PER_DAY))) {
+    await settle(env, wallet);
+    if (await room()) return null;
+  }
+  const hold = holdersOn(env) ? { hold: TIERS.map(({ hold, agents }) => ({ hold, agents })) } : {};
+  if (!sells(env)) return json({ error: "This wallet has no place for another agent. More is not possible yet", ...hold }, 403);
+  return json({ error: "One more agent has to be paid for", packs: offers(env), ...hold }, 402);
 }
 
 async function recordPayment(request, env) {
@@ -84,7 +92,8 @@ async function recordPayment(request, env) {
   if (receipt === null) return json({ paid: false }, 202); // Not in a block yet.
   const paid = paidFor(receipt, env);
   if (!paid) return json({ error: "This is not a payment to Valid" }, 400);
-  await env.DB.prepare("INSERT OR IGNORE INTO payments (tx, wallet, kind, paid_at) VALUES (?, ?, ?, ?)").bind(tx, paid.wallet, paid.kind, Date.now()).run();
+  await env.DB.prepare("INSERT OR IGNORE INTO payments (tx, wallet, kind, agents, paid_at) VALUES (?, ?, ?, ?, ?)").bind(tx, paid.wallet, paid.kind, paid.agents, Date.now()).run();
+  await settle(env, paid.wallet); // A stopped agent is back on right away.
   return json({ paid: true });
 }
 
@@ -103,7 +112,7 @@ async function claim(request, env) {
   try { seal(new Uint8Array(1), boxKey, "test"); } catch { return json({ error: "Invalid request" }, 400); }
 
   const payer = wallet.toLowerCase();
-  const refused = await refusal(name, payer, env);
+  const refused = await refusal(name, payer, request, env);
   if (refused) return refused;
   if (!(await takeTurn(request, env, "claim", Number(env.CLAIMS_PER_DAY ?? CLAIMS_PER_DAY)))) return json({ error: "Too many new addresses from this connection today. Try again tomorrow" }, 429);
 
@@ -111,7 +120,7 @@ async function claim(request, env) {
   const result = await env.DB.prepare(`INSERT OR IGNORE INTO mailboxes (name, wallet, box_key, auth_key, created_at) SELECT ?2, ?1, ?3, ?4, ?5 WHERE ${ROOM}`)
     .bind(payer, name, boxKey, authKey, Date.now())
     .run();
-  if (!result.meta.changes) return (await refusal(name, payer, env)) ?? json({ error: "That did not work. Try again" }, 409);
+  if (!result.meta.changes) return (await refusal(name, payer, request, env)) ?? json({ error: "That did not work. Try again" }, 409);
   return json({ address: `${name}@${env.MAIL_DOMAIN}` }, 201);
 }
 
@@ -120,12 +129,12 @@ async function authenticate(request, url, body, env) {
   const time = Number(request.headers.get("x-time"));
   const signature = request.headers.get("x-signature") ?? "";
   if (!name || name.length > 30 || !(Math.abs(Date.now() - time) <= REQUEST_WINDOW_MS)) return null;
-  const mailbox = await env.DB.prepare("SELECT name, auth_key, active_day FROM mailboxes WHERE name = ?").bind(name).first();
+  const mailbox = await env.DB.prepare("SELECT name, auth_key, active_day, stopped_at FROM mailboxes WHERE name = ?").bind(name).first();
   if (!mailbox) return null;
   if (!verifyRequest(mailbox.auth_key, signature, request.method, url.pathname + url.search, time, body)) return null;
   const today = dayOf(Date.now());
   if (mailbox.active_day !== today) await env.DB.prepare("UPDATE mailboxes SET active_day = ? WHERE name = ?").bind(today, name).run();
-  return mailbox.name;
+  return { name: mailbox.name, stopped: mailbox.stopped_at !== null };
 }
 
 // For everyone to see: only totals, never which wallet or agent.
@@ -239,7 +248,7 @@ async function deleteLocked(kind, mailbox, id, env) {
   return result.meta.changes ? json({ id }) : json({ error: LOCKED[kind].missing }, 404);
 }
 
-const registered = (name, env) => env.DB.prepare("SELECT wallet, agent_id FROM mailboxes LEFT JOIN identities ON mailbox = name WHERE name = ?").bind(name).first();
+const registered = (name, env) => env.DB.prepare("SELECT wallet, agent_id, stopped_at FROM mailboxes LEFT JOIN identities ON mailbox = name WHERE name = ?").bind(name).first();
 
 // The profile that an agent's entry in the registry points at. Public, like the address itself.
 async function agentProfile(name, env) {
@@ -253,7 +262,7 @@ async function agentProfile(name, env) {
 async function identity(mailbox, request, url, body, env) {
   const known = async () => {
     const row = await registered(mailbox, env);
-    return { uri: `${url.origin}/agents/${mailbox}.json`, wallet: row.wallet, registry: REGISTRY, chain: CHAIN_ID, agentId: row.agent_id ?? null, open: readsChain(env) };
+    return { uri: `${url.origin}/agents/${mailbox}.json`, wallet: row.wallet, registry: REGISTRY, chain: CHAIN_ID, agentId: row.agent_id ?? null, open: readsChain(env), stopped: row.stopped_at !== null, short: await standing(env, row.wallet) };
   };
   const now = await known();
   if (request.method === "GET" || (request.method === "POST" && now.agentId)) return json(now);
@@ -288,7 +297,7 @@ async function account(request, url, env) {
   }
   if (request.method === "GET" && url.pathname === "/account") {
     const wallet = await walletOf(request.headers.get("authorization"), env, tag);
-    return wallet ? answer(await accountOf(wallet, env, FREE_AGENTS)) : answer({ error: "Sign in again" }, 401);
+    return wallet ? answer(await accountOf(wallet, env)) : answer({ error: "Sign in again" }, 401);
   }
   return answer({ error: "Not found" }, 404);
 }
@@ -328,8 +337,11 @@ export default {
     if (open) return open(request, env);
 
     const body = new Uint8Array(await request.arrayBuffer());
-    const mailbox = await authenticate(request, url, body, env);
-    if (!mailbox) return json({ error: "Not allowed" }, 401);
+    const agent = await authenticate(request, url, body, env);
+    if (!agent) return json({ error: "Not allowed" }, 401);
+    const mailbox = agent.name;
+    // The owner's page still sees why. Nothing else works until the wallet has room for it again.
+    if (agent.stopped && !(kind === "identity" && request.method === "GET")) return json({ error: STOPPED, stopped: true }, 403);
 
     if (kind === "identity") return identity(mailbox, request, url, body, env);
     if (own) return ownAddress(mailbox, id, body, request, env);
@@ -342,6 +354,11 @@ export default {
       if (request.method === "DELETE" && id) return deleteLocked(kind, mailbox, id, env);
     }
     return json({ error: "Not found" }, 404);
+  },
+
+  // Every hour: the $VALID balances that agents depend on. See holders.mjs.
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(dailyCheck(env, controller.scheduledTime));
   },
 
   async email(message, env) {

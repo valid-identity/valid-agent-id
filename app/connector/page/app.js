@@ -25,7 +25,8 @@ async function api(path, body) {
   if (response.status === 403) throw new Error("This page has expired. Run “valid open” again in the terminal.");
   if (response.headers.get("content-type") === "application/octet-stream") return response.blob();
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error ?? "That did not work. Try again");
+  if (result.stopped) throw new Error(stoppedText(current ? shown(current.split("@")[0]) : "This agent"));
+  if (!response.ok) throw Object.assign(new Error(result.error ?? "That did not work. Try again"), { hold: result.hold });
   if (result.session) session = result.session;
   return result;
 }
@@ -44,6 +45,13 @@ function el(tag, props = {}, ...children) {
   node.append(...children.flat().filter((c) => c !== undefined && c !== null && c !== false));
   return node;
 }
+
+// What the owner reads when the server stopped an agent, or is about to.
+const stoppedText = (name) => `${name} is stopped. Your wallet has more agents than its $VALID or packs allow. Email still arrives, logins and memory are kept. Buy a pack or add $VALID and ${name} is back on.`;
+const shortText = (stopsAt) => `Your wallet holds less $VALID than your agents need. On ${new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeStyle: "short" }).format(new Date(stopsAt))}, your newest extra agents stop until you add $VALID or buy a pack.`;
+const count = (n) => `${n} ${n === 1 ? "agent" : "agents"}`;
+// 1M for 2 agents, 5M for 5, 10M for 10
+const holdLine = (hold) => `Or hold $VALID: ${hold.map(({ hold: amount, agents }, i) => `${amount / 1e6}M for ${i ? agents : count(agents)}`).join(", ")}.`;
 const brand = () => el("p.brand", {}, el("img", { src: "logo.png", alt: "", width: 34, height: 34 }), "Valid");
 
 // A button that cannot be pressed twice and says what went wrong next to it.
@@ -229,11 +237,13 @@ function setup(all) {
   function access(recovery) {
     const name = slug();
     const asking = el("div.pay", { hidden: true });
-    const askToPay = (price) => new Promise((done) => {
-      const answer = (yes) => { asking.hidden = true; buttons.hidden = false; done(yes); };
+    // Resolves with the pack the owner picked, or nothing on Cancel.
+    const askToPay = (packs, hold) => new Promise((done) => {
+      const answer = (pack) => { asking.hidden = true; buttons.hidden = false; done(pack); };
       note.textContent = "";
-      asking.replaceChildren(el("p", {}, `This wallet already has ${free} free agents. One more costs ${price} USDG on Robinhood Chain, paid once. A payment can't be undone.`),
-        el("div.files", {}, el("button.btn", { type: "button", onclick: () => answer(true) }, `Pay ${price} USDG`), el("button.line", { type: "button", onclick: () => answer(false) }, "Cancel")));
+      asking.replaceChildren(el("p", {}, "Your free agent is in use. Add agents with a pack, paid once in USDG on Robinhood Chain. A payment can't be undone."),
+        hold?.length > 0 && el("p", {}, holdLine(hold)),
+        el("div.files", {}, packs.map((pack) => el("button.btn", { type: "button", onclick: () => answer(pack) }, `${count(pack.agents)} for ${pack.price} USDG`)), el("button.line", { type: "button", onclick: () => answer(null) }, "Cancel")));
       asking.hidden = false; buttons.hidden = true;
       asking.querySelector("button").focus();
     });
@@ -241,10 +251,11 @@ function setup(all) {
       const { claim: message } = await api("setup/keys", { name, wallet: owner.wallet, signature: owner.signature, job: role });
       note.textContent = `Sign once more to claim ${name}@${domain} for your wallet.`;
       const signature = await owner.sign(message);
-      let result = await api("setup/claim", { signature });
-      if (result.pay) {
-        if (!(await askToPay(result.pay.price))) return;
-        await pay(owner.provider, owner.wallet, result.pay, (text) => { note.textContent = text; });
+      let result = await api("setup/claim", { signature }).catch((error) => { throw new Error(error.hold?.length ? `${error.message}. ${holdLine(error.hold)}` : error.message); });
+      if (result.packs) {
+        const pack = await askToPay(result.packs, result.hold);
+        if (!pack) return;
+        await pay(owner.provider, owner.wallet, pack, (text) => { note.textContent = text; });
         result = await api("setup/claim", { signature });
       }
       look(result.address);
@@ -258,7 +269,7 @@ function setup(all) {
 
   app.replaceChildren(el("main.setup", {}, el("div.card", {}, canvas), el("div", {}, brand(),
     (agents.length > 0 || all.locked > 0) && el("button.line.back", { type: "button", onclick: () => begin() }, "Back to your agents"), view)));
-  go(step(0, "Sign in with your wallet."), el("p.lead", {}, `Your wallet owns your agents. Signing in is free and moves no money. Your first ${free} agents are free.`),
+  go(step(0, "Sign in with your wallet."), el("p.lead", {}, `Your wallet owns your agents. Signing in is free and moves no money. ${free === 1 ? "Your first agent is free." : `Your first ${free} agents are free.`}`),
     walletButtons("Continue", (provider) => signIn(provider).finally(() => { note.textContent = ""; })), note);
   draw();
 }
@@ -306,6 +317,7 @@ function desk(state, all) {
   const canvas = el("canvas", { role: "img", "aria-label": `The card of ${name}, ${state.address}` });
   const says = el("p.says", { role: "status" });
   const stop = el("div.stop");
+  const notice = el("p.problem", { role: "status" });
   const panel = el("div.panel", { id: "panel", role: "tabpanel", tabIndex: -1 });
   let logins = 0;
   let agentId = null; // The number in the agent registry on Robinhood Chain, once the owner registered.
@@ -422,7 +434,7 @@ function desk(state, all) {
         button("Set it up", async () => show(ownDomain, await api("address/set", { address: input.value.trim() }))));
       return sheet.replaceChildren(
         el("h2", {}, "Use your own domain"),
-        el("p.text", {}, `${name} can get email at your own address, such as admin@yourdomain.com. Receiving is free. ${own.offered ? `Replying from it costs ${own.price} USDG a year per domain, for all your agents on it.` : `${name} replies from ${state.address}.`}`),
+        el("p.text", {}, `${name} can get email at your own address, such as admin@yourdomain.com. Receiving is free. ${own.offered ? own.included ? "Replying from it is included with the $VALID in your wallet." : `Replying from it costs ${own.price} USDG a year per domain, for all your agents on it.` : `${name} replies from ${state.address}.`}`),
         form,
         el("p.text", {}, `No domain? You don't need one. ${state.address} already works.`),
         el("p.text.buy", {}, el("img", { src: "cloudflare.svg", alt: "", width: 24, height: 24 }), el("a", { href: "https://domains.cloudflare.com/", target: "_blank", rel: "noopener noreferrer" }, "Buy a domain at Cloudflare")));
@@ -450,13 +462,14 @@ function desk(state, all) {
         el("p.text", {}, `Cloudflare does this for free. Cloudflare first sends a link to confirm, which shows up in the Email tab here. If ${own.domain} already has email somewhere else, set up the forwarding there instead. Cloudflare would take over all of that email.`)),
       !own.offered ? el("p.text", {}, `${name} replies to these emails from ${state.address}.`)
         : !own.records.length ? el("section.step", {}, el("h3", {}, "Reply from this address"), el("div", {}, button("Set it up", async () => show(ownDomain, await api("address/set", { address: own.address })))))
-        : el("section.step", {}, el("h3", {}, "Reply from this address ", mark(own.canReply, `Until ${date.format(new Date(own.paidUntil))}`, own.proven ? "Not paid yet" : "Records not found yet")),
+        : el("section.step", {}, el("h3", {}, "Reply from this address ", mark(own.canReply, own.included ? "Included with your $VALID" : `Until ${date.format(new Date(own.paidUntil))}`, own.proven ? "Not paid yet" : "Records not found yet")),
         el("p.text", {}, `Add these records where you manage ${own.domain}. They show that the domain is yours and let us sign email from it.`),
         el("ul.records", {}, own.records.map(({ type, name: host, value }) => el("li", {}, el("b", {}, type), el("div", {}, el("div.record", {}, el("code", {}, host), copy(host, `the name of ${host}`)), el("div.record", {}, el("code", {}, value), copy(value, `the value of ${host}`)))))),
         missing?.length > 0 && el("p.problem", { role: "alert" }, `Not found yet: ${missing.join(" and ")}. New records can take an hour, sometimes up to three days.`),
         el("div", {}, button(own.proven ? "Check the records again" : "Check the records", async () => show(ownDomain, await api("address/check", {})), "line")),
-        own.canPay && el("p.text", {}, paid ? "This year ends soon. You can pay for one more." : `One year costs ${own.price} USDG on Robinhood Chain, for all your agents on ${own.domain}. A payment cannot be undone.`),
-        own.canPay && years(), say),
+        own.included && el("p.text", {}, "Replying from your own domain is included with the $VALID in your wallet. There is nothing to pay."),
+        !own.included && own.canPay && el("p.text", {}, paid ? "This year ends soon. You can pay for one more." : `One year costs ${own.price} USDG on Robinhood Chain, for all your agents on ${own.domain}. A payment cannot be undone.`),
+        !own.included && own.canPay && years(), say),
       el("div", {}, button("Stop using this address", async () => { await api("address/remove", {}); await show(ownDomain); }, "line.danger")));
   }
 
@@ -508,6 +521,7 @@ function desk(state, all) {
   const pending = `registration-${state.address}`; // Sent from this tab, so a closed page does not ask the wallet twice.
   function drawId(known, refused) {
     agentId = known.agentId; drawState();
+    notice.textContent = known.stopped ? stoppedText(name) : known.short ? shortText(known.short.stopsAt) : "";
     if (agentId) {
       sessionStorage.removeItem(pending);
       return id.replaceChildren(el("p", {}, `${name} has ID ${agentId} in the agent registry on Robinhood Chain.`),
@@ -560,7 +574,7 @@ function desk(state, all) {
         el("label", { htmlFor: "gone" }, "Type the address to remove it"), typed, button("Remove", async () => { await api("forget", { address: typed.value.trim() }); look(""); await begin(); }, "line")),
       // The website shows this page with sample agents, where nothing is locked.
       !all.setup && el("details", {}, el("summary", {}, "Lock Valid"), el("p", {}, "Your agents stop until you sign with your wallet again. Valid also locks when you restart the computer."), button("Lock now", async () => { await api("lock", {}); session = ""; await begin(); }, "line"))),
-    el("main", {}, el("h1.hide", {}, `${name}, ${state.address}`), bar, panel)));
+    el("main", {}, el("h1.hide", {}, `${name}, ${state.address}`), notice, bar, panel)));
   drawState(); show(state.connectedAt ? emails : connect);
   api("logins").then((list) => { logins = list.length; drawState(); }, () => {});
   api("identity").then(drawId, (error) => id.replaceChildren(el("p.problem", { role: "alert" }, error.message)));
