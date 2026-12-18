@@ -81,7 +81,7 @@ export default function Docs() {
           <li>One agent per wallet is free.</li>
           <li>More agents come in packs, paid once from your wallet in USDG on Robinhood Chain: 1 agent for 3 USDG, 5 agents for 10 USDG, 10 agents for 15 USDG.</li>
           <li>Receiving email at a domain of your own is free. Replying from it will be 12 USDG a year, and is not available yet.</li>
-          <li>Every agent gets an ID on Robinhood Chain, paid by Valid. The ID is made after the agent is first used, then moved to your wallet.</li>
+          <li>Every agent gets an ID on Robinhood Chain, paid by Valid. The ID is made after the agent is first used, then moved to your wallet. You can turn it off until then.</li>
         </ul>
 
         <h2 id="run">Run it yourself</h2>

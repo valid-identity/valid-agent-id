@@ -249,7 +249,7 @@ function setup(all) {
       asking.querySelector("button").focus();
     });
     async function claim() {
-      const { claim: message } = await api("setup/keys", { name, wallet: owner.wallet, signature: owner.signature, job: role });
+      const { claim: message } = await api("setup/keys", { name, wallet: owner.wallet, signature: owner.signature, job: role, publicId: publicId.checked });
       note.textContent = `Sign once more to claim ${name}@${domain} for your wallet.`;
       const signature = await owner.sign(message);
       let result = await api("setup/claim", { signature }).catch((error) => { throw new Error(error.hold?.length ? `${error.message}. ${holdLine(error.hold)}` : error.message); });
@@ -263,9 +263,14 @@ function setup(all) {
       await showCode(shown(name));
     }
     const restore = async () => { look((await api("setup/keys", { name, wallet: owner.wallet, signature: owner.signature, code: recovery, job: role })).address); await begin(); };
+    // Asked before the agent exists, so no hourly run can make the ID first.
+    const publicId = el("input", { type: "checkbox", id: "public-id", checked: true });
+    const idChoice = !recovery && el("fieldset.jobs.can", {}, el("legend", {}, "Public ID"),
+      el("label", {}, publicId, el("b", {}, `Give ${shown(name)} a free ID on Robinhood Chain`),
+        el("span", {}, `Valid makes it after ${shown(name)} is first used and moves it to your wallet. The name, the address and your wallet become public for good. You can change this until the ID is made.`)));
     const buttons = el("div.files.next", {}, button(`${recovery ? "Bring back" : "Create"} ${shown(name)}`, () => (recovery ? restore() : claim()).finally(() => { note.textContent = ""; })), el("button.line", { type: "button", onclick: naming }, "Back"));
     go(step(2, `Choose what ${shown(name)} can do.`), el("p.lead", {}, "Pick a role, or set the access yourself. You can change it anytime."),
-      rolePicker(all, role, (next) => { role = next; draw(); }), buttons, asking, note);
+      rolePicker(all, role, (next) => { role = next; draw(); }), idChoice, buttons, asking, note);
   }
 
   app.replaceChildren(el("main.setup", {}, el("div.card", {}, canvas), el("div", {}, brand(),
@@ -529,7 +534,13 @@ function desk(state, all) {
         el("p", {}, el("a", { href: `https://robinhoodchain.blockscout.com/token/${known.registry}/instance/${agentId}`, target: "_blank", rel: "noopener noreferrer" }, "See it on Robinhood Chain")));
     }
     if (!known.open) return id.replaceChildren(el("p", {}, "Registering on Robinhood Chain isn't open yet."));
-    if (known.sponsored) return id.replaceChildren(el("p", {}, `Valid gives ${name} a public ID number in the agent registry on Robinhood Chain (ERC-8004), free, after ${name} is first used. The ID then moves to your wallet. The name, the address and your wallet become public for good.`));
+    if (known.sponsored) {
+      if (known.started) return id.replaceChildren(el("p", { role: "status" }, `Valid is registering ${name}'s ID on Robinhood Chain now. It moves to your wallet within the hour.`));
+      const choose = (wanted) => button(wanted ? "Make the free ID" : "Don't make an ID", async () => drawId(await api("identity/choice", { wanted })), "line");
+      return id.replaceChildren(...(known.wanted
+        ? [el("p", {}, `Valid gives ${name} a public ID number in the agent registry on Robinhood Chain (ERC-8004), free, after ${name} is first used. The ID then moves to your wallet. The name, the address and your wallet become public for good.`), el("div.choice", {}, choose(false))]
+        : [el("p", {}, `${name} gets no public ID. Nothing about ${name} goes on Robinhood Chain.`), el("div.choice", {}, choose(true))]));
+    }
     if (sessionStorage.getItem(pending)) return waitForId(known);
     const say = el("p", { role: "status" });
     id.replaceChildren(

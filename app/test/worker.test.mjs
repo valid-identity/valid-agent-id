@@ -32,11 +32,11 @@ function world(vars = {}) {
   };
   const request = (path, options) => worker.fetch(new Request(`http://x${path}`, options), env);
 
-  async function claim(name, { ip = "203.0.113.5", old = false, account = privateKeyToAccount(generatePrivateKey()) } = {}) {
+  async function claim(name, { ip = "203.0.113.5", old = false, account = privateKeyToAccount(generatePrivateKey()), extra = {} } = {}) {
     const keys = keysFromSignature(await account.signMessage({ message: "x" }), newRecoveryCode());
     const body = { name, boxKey: keys.boxKey, authKey: keys.authKey, issuedAt: Date.now() };
     const signature = await account.signMessage({ message: claimMessage({ domain: env.MAIL_DOMAIN, ...body }) });
-    const text = JSON.stringify({ ...body, wallet: account.address, signature });
+    const text = JSON.stringify({ ...body, wallet: account.address, signature, ...extra });
     const response = await request("/claim", { method: "POST", body: text, headers: { "cf-connecting-ip": ip, "content-length": String(text.length) } });
     const { status } = response;
     const answer = await response.json();
@@ -476,7 +476,7 @@ test("the owner's wallet registers an agent once, and the profile names the numb
   const profile = async (name) => { const r = await request(`/agents/${name}.json`); return { status: r.status, ...(await r.json()) }; };
 
   const before = await ask(nova, "GET");
-  assert.deepEqual(before, { status: 200, uri: "http://x/agents/nova.json", wallet: account.address.toLowerCase(), registry: REGISTRY, chain: 4663, agentId: null, sponsored: false, open: true, stopped: false, short: null });
+  assert.deepEqual(before, { status: 200, uri: "http://x/agents/nova.json", wallet: account.address.toLowerCase(), registry: REGISTRY, chain: 4663, agentId: null, sponsored: false, wanted: true, started: false, open: true, stopped: false, short: null });
   assert.deepEqual([(await profile("nova")).services[0].endpoint, (await profile("nova")).registrations], ["nova@mail.test", []]);
   assert.equal((await profile("nobody")).status, 404);
 
@@ -834,4 +834,33 @@ test("without a sponsor key or server address, Valid registers nothing and the o
   await worker.scheduled({ scheduledTime: Date.now() }, env, { waitUntil: (work) => waits.push(work) });
   await Promise.all(waits);
   assert.deepEqual([chain.sent.length, (await (await nova.call("GET", "/identity")).json()).sponsored], [0, false]);
+});
+
+test("an owner can say no to the public ID: when making the agent, or later until it is on chain", async (t) => {
+  const { sponsorIds } = await import("../src/sponsor.mjs");
+  const chain = sponsorChain(t);
+  const { env, claim } = world({ RPC_URL: "http://chain", SPONSOR_KEY: generatePrivateKey(), SERVER_URL: "https://api.valid.test" });
+  const run = () => sponsorIds(env, Date.now(), async () => {});
+  const identity = async (agent) => (await agent.call("GET", "/identity")).json();
+  const choose = async (agent, wanted) => { const r = await agent.call("PUT", "/identity", { wanted }); return { status: r.status, ...(await r.json()) }; };
+
+  assert.equal((await claim("odd", { extra: { publicId: "no" } })).status, 400);
+  const quiet = await claim("quiet", { extra: { publicId: false } });
+  const later = await claim("later");
+  assert.deepEqual([(await identity(quiet)).wanted, (await identity(later)).wanted], [false, true]);
+  assert.equal((await choose(later, false)).wanted, false);
+  await run();
+  assert.equal(chain.sent.length, 0); // Both used, neither wanted.
+
+  // Changed back: made on the next run, and from then on it can't be called off.
+  assert.equal((await choose(quiet, true)).wanted, true);
+  chain.hold = true;
+  await run();
+  assert.deepEqual([(await identity(quiet)).started, (await choose(quiet, false)).status], [true, 409]);
+  chain.hold = false;
+  await run();
+  assert.notEqual((await identity(quiet)).agentId, null);
+  assert.equal((await choose(quiet, false)).status, 409);
+  assert.equal((await choose(later, "x")).status, 400);
+  assert.equal((await identity(later)).agentId, null);
 });

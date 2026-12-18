@@ -96,7 +96,7 @@ export async function sponsorIds(env, now = Date.now(), wait = (ms) => new Promi
   const { started } = await env.DB.prepare("SELECT COUNT(*) AS started FROM sponsorships WHERE started_at > ?").bind(now - DAY_MS).first();
   // Used at least once, on, and with no ID yet: the owner may also have registered one from their own wallet.
   const { results: due } = await env.DB.prepare(
-    `SELECT name FROM mailboxes WHERE active_day > 0 AND stopped_at IS NULL
+    `SELECT name FROM mailboxes WHERE active_day > 0 AND stopped_at IS NULL AND no_id = 0
        AND name NOT IN (SELECT mailbox FROM identities) AND name NOT IN (SELECT mailbox FROM sponsorships)
      ORDER BY created_at LIMIT ?`,
   ).bind(Math.max(0, Math.min(PER_RUN, PER_DAY - started))).all();

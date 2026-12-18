@@ -100,9 +100,9 @@ async function recordPayment(request, env) {
 
 async function claim(request, env) {
   const body = await request.json().catch(() => null);
-  const { name, wallet, boxKey, authKey, issuedAt, signature } = body ?? {};
+  const { name, wallet, boxKey, authKey, issuedAt, signature, publicId = true } = body ?? {};
   if (!allowedName(name)) return json({ error: "That name cannot be used" }, 400);
-  if (!BOX_KEY.test(boxKey) || !AUTH_KEY.test(authKey) || typeof signature !== "string") return json({ error: "Invalid request" }, 400);
+  if (!BOX_KEY.test(boxKey) || !AUTH_KEY.test(authKey) || typeof signature !== "string" || typeof publicId !== "boolean") return json({ error: "Invalid request" }, 400);
   if (!Number.isInteger(issuedAt) || Math.abs(Date.now() - issuedAt) > CLAIM_WINDOW_MS) return json({ error: "Signature expired" }, 400);
 
   const message = claimMessage({ domain: env.MAIL_DOMAIN, name, boxKey, authKey, issuedAt });
@@ -118,8 +118,9 @@ async function claim(request, env) {
   if (!(await takeTurn(request, env, "claim", Number(env.CLAIMS_PER_DAY ?? CLAIMS_PER_DAY)))) return json({ error: "Too many new addresses from this connection today. Try again tomorrow" }, 429);
 
   // Checked again in the same step, so two claims at once cannot share the last place.
-  const result = await env.DB.prepare(`INSERT OR IGNORE INTO mailboxes (name, wallet, box_key, auth_key, created_at) SELECT ?2, ?1, ?3, ?4, ?5 WHERE ${ROOM}`)
-    .bind(payer, name, boxKey, authKey, Date.now())
+  // Whether Valid may make a public ID is chosen here, so no hourly run can come before the choice.
+  const result = await env.DB.prepare(`INSERT OR IGNORE INTO mailboxes (name, wallet, box_key, auth_key, created_at, no_id) SELECT ?2, ?1, ?3, ?4, ?5, ?6 WHERE ${ROOM}`)
+    .bind(payer, name, boxKey, authKey, Date.now(), publicId ? 0 : 1)
     .run();
   if (!result.meta.changes) return (await refusal(name, payer, request, env)) ?? json({ error: "That did not work. Try again" }, 409);
   return json({ address: `${name}@${env.MAIL_DOMAIN}` }, 201);
@@ -249,7 +250,10 @@ async function deleteLocked(kind, mailbox, id, env) {
   return result.meta.changes ? json({ id }) : json({ error: LOCKED[kind].missing }, 404);
 }
 
-const registered = (name, env) => env.DB.prepare("SELECT wallet, agent_id, stopped_at FROM mailboxes LEFT JOIN identities ON mailbox = name WHERE name = ?").bind(name).first();
+const registered = (name, env) => env.DB.prepare(
+  `SELECT wallet, agent_id, stopped_at, no_id, EXISTS (SELECT 1 FROM sponsorships WHERE mailbox = name) AS started
+   FROM mailboxes LEFT JOIN identities ON mailbox = name WHERE name = ?`,
+).bind(name).first();
 
 // The profile that an agent's entry in the registry points at. Public, like the address itself.
 async function agentProfile(name, env) {
@@ -263,10 +267,18 @@ async function agentProfile(name, env) {
 async function identity(mailbox, request, url, body, env) {
   const known = async () => {
     const row = await registered(mailbox, env);
-    // "sponsored": Valid registers the ID itself after the agent is first used, and moves it to the owner.
-    return { uri: env.SERVER_URL ? profileUri(env, mailbox) : `${url.origin}/agents/${mailbox}.json`, sponsored: sponsoring(env), wallet: row.wallet, registry: REGISTRY, chain: CHAIN_ID, agentId: row.agent_id ?? null, open: readsChain(env), stopped: row.stopped_at !== null, short: await standing(env, row.wallet) };
+    // "sponsored": Valid registers the ID itself after the agent is first used, and moves it to the owner,
+    // unless "wanted" is false. "started": the registration is under way and can no longer be called off.
+    return { uri: env.SERVER_URL ? profileUri(env, mailbox) : `${url.origin}/agents/${mailbox}.json`, sponsored: sponsoring(env), wanted: !row.no_id, started: Boolean(row.started), wallet: row.wallet, registry: REGISTRY, chain: CHAIN_ID, agentId: row.agent_id ?? null, open: readsChain(env), stopped: row.stopped_at !== null, short: await standing(env, row.wallet) };
   };
   const now = await known();
+  if (request.method === "PUT") {
+    const { wanted } = (() => { try { return JSON.parse(new TextDecoder().decode(body)) ?? {}; } catch { return {}; } })();
+    if (typeof wanted !== "boolean") return json({ error: "Invalid request" }, 400);
+    if (now.agentId || now.started) return json({ error: "This ID is already on Robinhood Chain, and stays there for good" }, 409);
+    await env.DB.prepare("UPDATE mailboxes SET no_id = ? WHERE name = ?").bind(wanted ? 0 : 1, mailbox).run();
+    return json(await known());
+  }
   if (request.method === "GET" || (request.method === "POST" && now.agentId)) return json(now);
   if (request.method !== "POST") return json({ error: "Not found" }, 404);
   const { tx } = (() => { try { return JSON.parse(new TextDecoder().decode(body)) ?? {}; } catch { return {}; } })();

@@ -98,3 +98,4 @@ pre{font:400 16px/1.6 var(--sans);white-space:pre-wrap;overflow-wrap:anywhere;ma
   aside>*{margin-inline:20px}aside .card{margin:30px 20px 22px}.desk main{order:1;margin-top:20px;background:var(--paper)}.card,.card~*{order:2}
 }
 @media (max-width:560px){.tabs{display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;gap:0}.tabs button{text-align:left;font-size:1.15rem}}
+.choice{margin-top:12px}
