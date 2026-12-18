@@ -1,9 +1,10 @@
-// What stays on the owner's computer: who the agent is, its keys, what it did, and whether it may work.
-import { execFileSync } from "node:child_process";
+// What stays on the owner's computer: who the agent is, its locked keys, what it did, and whether it may work.
+import { execFile, execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { bytesToHex, hexToBytes, lock, unlock } from "../src/crypto.mjs";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, deviceKey, hexToBytes, lock, unlock } from "../src/crypto.mjs";
 
 const MAC = process.platform === "darwin";
 const MAX_LOG_BYTES = 2 * 1024 * 1024;
@@ -16,9 +17,8 @@ const fileOf = (address, name) => { if (!ADDRESS.test(address)) throw new Error(
 const write = (path, text) => { mkdirSync(dirname(path), { recursive: true, mode: 0o700 }); writeFileSync(path, text, { mode: 0o600 }); };
 const remove = (path) => rmSync(path, { force: true, recursive: true });
 
-// On a Mac the keys are in the Keychain, so they are not in a file that an app or a backup can
-// pick up. Elsewhere they are in a file that only this user can read.
-// Known limit: another program running as this user can still ask the Keychain for them.
+// On a Mac the locked keys are in the Keychain, elsewhere in a file that only this user can read. Any program of
+// this user can get them there, also an AI app that runs commands. So they are locked with the owner's wallet.
 const useKeychain = () => MAC && (!process.env.VALID_HOME || Boolean(process.env.VALID_KEYCHAIN));
 const chain = () => (process.env.VALID_KEYCHAIN ? [process.env.VALID_KEYCHAIN] : []);
 const quiet = { encoding: "utf8", stdio: ["pipe", "pipe", "ignore"] };
@@ -45,21 +45,48 @@ const writeAbout = (about) => {
   renameSync(`${path}.new`, path);
 };
 
-export function saveMailbox({ server, name, address, job, code, boxSecret, authSecret, vaultSecret }) {
+const encode = (value) => new TextEncoder().encode(value);
+const decode = (bytes) => new TextDecoder().decode(bytes);
+// Tied to these three, so nobody can send the agent to another server by changing the file.
+const keysOf = ({ server, name, address }) => JSON.stringify(["keys", server, name, address]);
+
+export function saveMailbox({ server, name, address, job, code, signature, boxSecret, authSecret, vaultSecret }) {
   const path = fileOf(address, "agent.json"); // Checks the address before it goes into a command.
   if (existsSync(path)) throw new Error("This agent is already here");
-  keyStore.save(address, [boxSecret, authSecret, vaultSecret, new TextEncoder().encode(code)].map(bytesToHex).join(""));
-  writeAbout({ server, name, address, job, since: Date.now() });
+  const keys = new Uint8Array([...boxSecret, ...authSecret, ...vaultSecret, ...encode(code)]);
+  keyStore.save(address, bytesToHex(lock(keys, deviceKey(signature), keysOf({ server, name, address }))));
+  writeSettings({ address, vaultSecret }, { job, paused: false });
+  writeAbout({ server, name, address, job, since: Date.now() }); // Last, because from here on the agent counts as here.
 }
 
 export const listAgents = () => (existsSync(agents()) ? readdirSync(agents()).filter((a) => ADDRESS.test(a)).map(readAbout).filter(Boolean).sort((a, b) => a.since - b.since).map(({ address }) => address) : []);
 
-export function readMailbox(address) {
-  const saved = readAbout(address);
-  if (!saved) return null;
-  const keys = keyStore.load(address);
-  const [boxSecret, authSecret, vaultSecret] = [0, 64, 128].map((start) => hexToBytes(keys.slice(start, start + 64)));
-  return { ...saved, boxSecret, authSecret, vaultSecret, code: new TextDecoder().decode(hexToBytes(keys.slice(192))) };
+// An agent as anyone on this computer can see it. The keys come with unlockMailbox.
+export const lockedMailbox = readAbout;
+export const isLocked = (mailbox) => !mailbox.vaultSecret;
+
+// Puts the keys into the mailbox if this signature fits. An agent that is already open keeps its settings, so an old
+// copy of the file can't come back while it works.
+export function unlockMailbox(mailbox, signature) {
+  let keys;
+  try { keys = unlock(hexToBytes(keyStore.load(mailbox.address)), deviceKey(signature), keysOf(mailbox)); } catch { return false; }
+  if (!isLocked(mailbox)) return true;
+  const [boxSecret, authSecret, vaultSecret] = [0, 32, 64].map((start) => keys.slice(start, start + 32));
+  Object.assign(mailbox, { boxSecret, authSecret, vaultSecret, code: decode(keys.slice(96)) });
+  mailbox.settings = readSettings(mailbox);
+  return true;
+}
+
+export function lockMailbox(mailbox) {
+  for (const key of ["boxSecret", "authSecret", "vaultSecret"]) { mailbox[key]?.fill(0); delete mailbox[key]; }
+  delete mailbox.code;
+  delete mailbox.settings;
+}
+
+// The role and Stop, locked so that a program can't change them. When they don't open, the agent is stopped.
+const writeSettings = ({ address, vaultSecret }, settings) => write(fileOf(address, "settings"), bytesToHex(lock(encode(JSON.stringify(settings)), vaultSecret, "settings")));
+function readSettings({ address, vaultSecret }) {
+  try { return JSON.parse(decode(unlock(hexToBytes(readFileSync(fileOf(address, "settings"), "utf8")), vaultSecret, "settings"))); } catch { return { job: "researcher", paused: true }; }
 }
 
 export function forgetMailbox(address) {
@@ -71,32 +98,54 @@ export function forgetMailbox(address) {
 const paymentFile = () => join(folder(), "payment");
 export const unfinishedPayment = { read: () => { try { return readFileSync(paymentFile(), "utf8"); } catch { return null; } }, keep: (tx) => write(paymentFile(), tx), done: () => remove(paymentFile()) };
 
-// A page that takes the browser to the given address, and is gone after a few seconds. The address
-// carries a pass, and as an argument of the "open" command other users of this computer could read it.
+// Opens the owner's page in their browser, through a file that takes it there and is gone after a few seconds. The
+// address carries a pass, and as an argument of the "open" command other users of this computer could read it.
 export function doorTo(url) {
   const path = join(folder(), "open.html");
   write(path, `<!doctype html><meta name="referrer" content="no-referrer"><title>Valid</title><script>location.replace(${JSON.stringify(url)})</script>`);
   setTimeout(() => remove(path), 15_000).unref();
   return path;
 }
+export function showPage(url) {
+  const [program, ...args] = { darwin: ["open"], win32: ["cmd", "/c", "start", ""] }[process.platform] ?? ["xdg-open"];
+  execFile(program, [...args, doorTo(url)], () => {}); // Without a browser here, the owner uses the address in the terminal.
+}
 
-// The connector and the owner's page are separate programs. They meet in these files.
+// Where the AI apps reach the Valid program. The folder is closed to other users of this computer.
+export function socketPath() {
+  if (process.platform === "win32") return `\\\\.\\pipe\\valid-${bytesToHex(sha256(encode(folder()))).slice(0, 16)}`;
+  const path = join(folder(), "sock");
+  // The system cuts off a longer one without a word, and the line would end up somewhere else.
+  if (encode(path).length > 100) throw new Error(`The path of the Valid folder is too long: ${folder()}. Set VALID_HOME to a shorter one`);
+  return path;
+}
+export const makeFolder = () => mkdirSync(folder(), { recursive: true, mode: 0o700 });
+
+// What the owner sees and decides about one agent.
 export function createDesk(mailbox) {
   const file = (name) => fileOf(mailbox.address, name);
   const here = () => existsSync(file("agent.json"));
+  const change = (next) => { mailbox.settings = { ...mailbox.settings, ...next }; writeSettings(mailbox, mailbox.settings); };
   return {
-    job: () => readAbout(mailbox.address)?.job ?? "none",
-    setJob: (job) => writeAbout({ ...readAbout(mailbox.address), job }),
+    // While locked, the role in the open file only decides which tools are listed. None of them works then.
+    job: () => mailbox.settings?.job ?? mailbox.job ?? "none",
+    setJob: (job) => {
+      const { server, name, address, since } = mailbox; // Not from the file, which another program may have changed.
+      change({ job });
+      mailbox.job = job;
+      writeAbout({ server, name, address, job, since });
+    },
+    locked: () => isLocked(mailbox),
     // A connector that still runs after its address was removed here must stop too.
-    paused: () => existsSync(file("paused")) || !here(),
-    pause: (yes) => (yes ? write(file("paused"), "") : remove(file("paused"))),
+    paused: () => !here() || Boolean(mailbox.settings?.paused),
+    pause: (paused) => change({ paused }),
     // When an AI app last started this agent.
     met: () => { if (here()) write(file("connected"), String(Date.now())); },
     metAt: () => { try { return Number(readFileSync(file("connected"), "utf8")); } catch { return null; } },
     // Locked, because it says where the agent has accounts and who writes to it.
     note(entry) {
       if (!here()) return; // Removed from this computer, so it leaves nothing new behind.
-      const line = bytesToHex(lock(new TextEncoder().encode(JSON.stringify({ time: Date.now(), ...entry })), mailbox.vaultSecret, "activity"));
+      const line = bytesToHex(lock(encode(JSON.stringify({ time: Date.now(), ...entry })), mailbox.vaultSecret, "activity"));
       appendFileSync(file("activity"), `${line}\n`, { mode: 0o600 });
       // Known limit: two connectors trimming at the same moment can lose a line, use a database if that ever matters
       if (statSync(file("activity")).size > MAX_LOG_BYTES) {
@@ -107,7 +156,7 @@ export function createDesk(mailbox) {
     activity(limit = 200) {
       if (!existsSync(file("activity"))) return [];
       return readFileSync(file("activity"), "utf8").trim().split("\n").slice(-limit).reverse().flatMap((line) => {
-        try { return [JSON.parse(new TextDecoder().decode(unlock(hexToBytes(line), mailbox.vaultSecret, "activity")))]; } catch { return []; }
+        try { return [JSON.parse(decode(unlock(hexToBytes(line), mailbox.vaultSecret, "activity")))]; } catch { return []; }
       });
     },
   };

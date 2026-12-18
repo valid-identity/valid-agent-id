@@ -32,5 +32,6 @@ export function jobOf(job = "assistant") {
   };
 }
 
+// Some AI apps only look at the first 512 characters when they decide what to use, so the memory comes early.
 export const introduce = ({ name, address }, { title, work }) =>
-  `You have an ID of your own from Valid. Your name is ${name[0].toUpperCase()}${name.slice(1)} and your role is ${title}. Your own email address is ${address}.\n\n${work}\n\nUse this name when you introduce yourself or sign something. If someone asks, say that you are an AI agent.`;
+  `You have an ID of your own from Valid. Your name is ${name[0].toUpperCase()}${name.slice(1)} and your role is ${title}. Your own email address is ${address}. You have a memory that stays the same in every chat and every AI app: look in it with recall before you answer anything about your owner, their work or earlier chats, and save with remember what will matter later.\n\n${work}\n\nUse this name when you introduce yourself or sign something. If someone asks, say that you are an AI agent.`;

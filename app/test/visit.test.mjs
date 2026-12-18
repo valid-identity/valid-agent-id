@@ -377,6 +377,16 @@ test("a site that keeps sending by itself does not ask again after a no", async 
   assert.equal(asked.length, 1);
 });
 
+test("a 2FA code that is about to change is not used", async (t) => {
+  // The code needs two seconds to arrive, and the sign-in starts two seconds before it changes.
+  sites.seen.codeDelay = 2_000;
+  const real = Date.now;
+  const ahead = 30_000 - (real() % 30_000) - 2_000;
+  t.mock.method(Date, "now", () => real() + ahead);
+  await browser.signIn(login).finally(() => { sites.seen.codeDelay = 0; });
+  assert.match((await browser.readPage()).page, /Welcome/);
+});
+
 test("going back works after a no", async () => {
   await extra(`<button onclick='fetch("/x", { method: "POST" })'>Try</button>`);
   allow = false;

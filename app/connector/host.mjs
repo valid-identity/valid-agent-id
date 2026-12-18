@@ -1,0 +1,82 @@
+// The Valid program. One runs on a computer, apart from the AI apps. It holds the keys, shows the owner's page, opens
+// the sign-in windows and does the work. An AI app only gets a line to it, so it has nothing to steal.
+// Known limit: after an update the old one keeps running until the computer restarts.
+import { rmSync } from "node:fs";
+import { connect, createServer } from "node:net";
+import { createBrowser } from "./browser.mjs";
+import { ownAddress } from "./client.mjs";
+import { createDesk, isLocked, makeFolder, showPage, socketPath } from "./home.mjs";
+import { allAgents, startPage } from "./page.mjs";
+import { serve } from "./server.mjs";
+
+const ASK_AGAIN_MS = 60_000;
+const MAX_LINE = 1_000;
+
+// An address on the owner's domain counts only once email to it has arrived and the agent can answer from there.
+const findOwnEmail = (mailbox) => ownAddress.read(mailbox).then((own) => { mailbox.ownEmail = own.canReply && own.arrived ? own.address : undefined; }, () => {});
+
+// Everything after this line stays in the connection, for whoever reads on.
+function firstLine(socket) {
+  return new Promise((resolve, reject) => {
+    let start = Buffer.alloc(0);
+    const read = (part) => {
+      start = Buffer.concat([start, part]);
+      const end = start.indexOf("\n");
+      if (end < 0) return start.length > MAX_LINE ? reject(new Error("The first line is too long")) : undefined;
+      socket.off("data", read).pause();
+      if (start.length > end + 1) socket.unshift(start.subarray(end + 1));
+      resolve(start.subarray(0, end).toString());
+    };
+    socket.on("data", read).once("error", reject).once("close", () => reject(new Error("The connection was closed")));
+  });
+}
+
+// Listens, unless another Valid program already does. A line left behind by one that crashed is taken over.
+async function listen(server, path) {
+  const tryIt = () => new Promise((resolve, reject) => server.once("error", reject).listen(path, resolve));
+  await tryIt().catch(async (error) => {
+    if (error.code !== "EADDRINUSE") throw error;
+    const running = await new Promise((done) => { const line = connect(path, () => { line.destroy(); done(true); }).once("error", () => done(false)); });
+    if (running) throw error;
+    rmSync(path, { force: true });
+    await tryIt();
+  });
+}
+
+export async function startHost({ open = showPage, browserFor = createBrowser } = {}) {
+  makeFolder();
+  const mailboxes = allAgents();
+  const working = new Set();
+  let page;
+  let askedAt = 0;
+  const askToUnlock = () => { if (Date.now() - askedAt > ASK_AGAIN_MS) { askedAt = Date.now(); open(page.url); } };
+
+  async function welcome(socket) {
+    const { agent, show } = JSON.parse(await firstLine(socket)) ?? {};
+    if (show) { open(page.url); return socket.end(`${JSON.stringify({ url: page.url })}\n`); }
+    const mailbox = mailboxes.get(agent);
+    if (!mailbox) return socket.end(`${JSON.stringify({ error: `${agent} is not on this computer. Run "valid open" to bring it back.` })}\n`);
+    // A slow server must not hold up the AI app.
+    if (!isLocked(mailbox)) await Promise.race([findOwnEmail(mailbox), new Promise((late) => setTimeout(late, 3_000))]);
+    if (socket.destroyed) return; // The AI app did not wait for the answer.
+    const desk = { ...createDesk(mailbox), askToUnlock };
+    const stop = serve(mailbox, browserFor({ name: mailbox.name[0].toUpperCase() + mailbox.name.slice(1), job: desk.job }), desk, socket, socket, () => working.delete(stop));
+    working.add(stop);
+    socket.write("{}\n");
+  }
+
+  const server = createServer((socket) => {
+    socket.on("error", () => socket.destroy());
+    welcome(socket).catch(() => socket.destroy());
+  });
+  await listen(server, socketPath());
+  page = await startPage({ mailboxes, onUnlock: findOwnEmail });
+  return { page, close: async () => { page.close(); server.close(); await Promise.all([...working].map((stop) => stop())); } };
+}
+
+// Reaches the Valid program, and gives back what it says first and the connection.
+export async function ask(wish) {
+  const socket = connect(socketPath());
+  socket.write(`${JSON.stringify(wish)}\n`);
+  return { answer: JSON.parse(await firstLine(socket)), socket };
+}

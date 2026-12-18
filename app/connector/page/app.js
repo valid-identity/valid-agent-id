@@ -5,8 +5,13 @@ const app = document.querySelector("#app");
 const led = getComputedStyle(document.documentElement).getPropertyValue("--led").trim();
 
 // The address from the terminal carries a pass for this page. It is taken out of the address bar at once.
-const pass = location.hash.slice(1) || sessionStorage.getItem("pass");
+const [given, demo] = location.hash.slice(1).split(":");
+const pass = given || sessionStorage.getItem("pass");
 if (pass) sessionStorage.setItem("pass", pass);
+// Shows that the owner signed. Only in this variable, because the browser writes its storage to disk, where other
+// programs can read it. The demo has no real wallet, so its address brings one along.
+let session = demo ?? sessionStorage.getItem("demo") ?? "";
+if (demo) sessionStorage.setItem("demo", demo);
 history.replaceState(null, "", location.pathname);
 addEventListener("hashchange", () => location.reload()); // A new pass, opened in a tab that was still here.
 
@@ -15,12 +20,13 @@ const look = (address) => { current = address; sessionStorage.setItem("agent", a
 const shown = (name) => name[0].toUpperCase() + name.slice(1);
 
 async function api(path, body) {
-  const response = await fetch(`/api/${path}`, { method: body ? "POST" : "GET", headers: { "x-valid": pass ?? "", "x-agent": current, ...(body && { "content-type": "application/json" }) }, body: body && JSON.stringify(body) }).catch(() => null);
+  const response = await fetch(`/api/${path}`, { method: body ? "POST" : "GET", headers: { "x-valid": pass ?? "", "x-agent": current, "x-session": session, ...(body && { "content-type": "application/json" }) }, body: body && JSON.stringify(body) }).catch(() => null);
   if (!response) throw new Error("This page lost its connection. Run “valid open” again in the terminal.");
   if (response.status === 403) throw new Error("This page has expired. Run “valid open” again in the terminal.");
   if (response.headers.get("content-type") === "application/octet-stream") return response.blob();
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(result.error ?? "That did not work. Try again");
+  if (result.session) session = result.session;
   return result;
 }
 
@@ -121,6 +127,25 @@ async function pay(provider, wallet, terms, say) {
   }
   throw new Error("The payment is not confirmed yet. It is not lost: wait a minute, then press the button again");
 }
+const signWith = (provider, wallet, message) => askWallet(provider, "personal_sign", [`0x${[...new TextEncoder().encode(message)].map((b) => b.toString(16).padStart(2, "0")).join("")}`, wallet]);
+
+// Every time the page opens. Other programs on this computer could open it too, but they can't sign.
+function locked(state) {
+  const note = el("p.status", { role: "status" });
+  app.replaceChildren(el("main.code", {}, brand(), el("h1", { tabIndex: -1 }, "Unlock with your wallet."),
+    el("p.lead", {}, "Your agents are locked on this computer. Sign with the wallet that owns them. It's free and moves no money."),
+    walletButtons("Unlock", async (provider) => {
+      try {
+        note.textContent = "Sign the message in your wallet.";
+        const [wallet] = await askWallet(provider, "eth_requestAccounts");
+        await api("unlock", { signature: await signWith(provider, wallet, state.unlock) });
+        await begin();
+      } finally { note.textContent = ""; }
+    }), note,
+    el("div", {}, el("button.line", { type: "button", onclick: () => setup(state) }, "Add an agent with another wallet"))));
+  app.querySelector("h1").focus();
+}
+
 // One button per wallet in this browser. Calls "task" with the chosen one.
 function walletButtons(label, task, node = el("div.wallets")) {
   const draw = () => {
@@ -163,7 +188,7 @@ function setup(all) {
   async function signIn(provider) {
     note.textContent = "Choose the wallet that will own your agent.";
     const [wallet] = await askWallet(provider, "eth_requestAccounts");
-    const sign = (message) => askWallet(provider, "personal_sign", [`0x${[...new TextEncoder().encode(message)].map((b) => b.toString(16).padStart(2, "0")).join("")}`, wallet]);
+    const sign = (message) => signWith(provider, wallet, message);
     note.textContent = "Sign the message in your wallet. This makes the keys that open your agent's email.";
     const signature = await sign(unlock);
     note.textContent = "Sign the same message once more. This checks that you can always get back in.";
@@ -221,20 +246,20 @@ function setup(all) {
   }
 
   app.replaceChildren(el("main.setup", {}, el("div.card", {}, canvas), el("div", {}, brand(),
-    agents.length > 0 && el("button.line.back", { type: "button", onclick: () => begin() }, "Back to your agents"), view)));
+    (agents.length > 0 || all.locked > 0) && el("button.line.back", { type: "button", onclick: () => begin() }, "Back to your agents"), view)));
   go(step(0, "Sign in with your wallet."), el("p.lead", {}, `Your wallet owns your agents. Signing in is free and moves no money. Your first ${free} agents are free.`),
     walletButtons("Continue", (provider) => signIn(provider).finally(() => { note.textContent = ""; })), note);
   draw();
 }
 
-// 4. Right after the address is claimed. The code is also in the Keychain, so closing this page loses nothing.
+// 4. Right after the address is claimed. The code is also kept on this computer, locked, so closing this page loses nothing.
 async function showCode(name) {
   const { code } = await api("code");
   const last = code.split("-").at(-1);
   const typed = el("input", { id: "typed", autocomplete: "off", spellcheck: false });
   app.replaceChildren(el("main.code", {}, brand(),
     step(3, "Save your recovery code."),
-    el("p.lead", {}, `On a new computer, you need this code and your wallet to get ${name} back. Without the code, the email and logins stay locked for good. We can't open them either.`),
+    el("p.lead", {}, `On a new computer, you need this code and your wallet to get ${name} back. Without the code, the email, logins and memory stay locked for good. We can't open them either.`),
     ...codeBox(code, name),
     el("label", { htmlFor: "typed" }, "Saved it? Type the last 5 characters of the code"), typed,
     button("Continue", async () => {
@@ -257,11 +282,11 @@ const SAID = {
   reply_email: ["Replied", "Replied to"], delete_emails: ["Deleted emails", "Deleted emails:"], list_logins: ["Looked at the saved logins", ""],
   add_login: ["Saved a login", "Saved the login"], sign_in: ["Signed in", "Signed in to"], sign_up: ["Started a new account", "Started a new account on"], delete_login: ["Deleted a login", "Deleted the login"],
   fill_password: ["Filled in a new password", "Filled in a new password on"], open_email_link: ["Opened a link from an email", "Opened a link from an email:"],
-  read_page: ["Read a page", "Read"], click: ["Pressed something", "Pressed something, now on"], fill: ["Filled in a form", "Filled in a form on"], go_back: ["Went back", "Went back to"], close_site: ["Closed the site", ""],
+  read_page: ["Read a page", "Read"], click: ["Pressed something", "Pressed something, now on"], fill: ["Filled in a form", "Filled in a form on"], go_back: ["Went back", "Went back to"], close_site: ["Closed the site", ""], recall: ["Looked in memory", ""], remember: ["Saved a note to memory", ""],
 };
 const TRIED = {
   list_emails: "look through the inbox", read_email: "read an email", read_attachment: "open a file", reply_email: "reply to an email", delete_emails: "delete emails", list_logins: "see the saved logins", add_login: "save a login", sign_in: "sign in", sign_up: "open an account",
-  delete_login: "delete a login", fill_password: "fill in a password", open_email_link: "open a link from an email", read_page: "read a page", click: "press something", fill: "fill in a form", go_back: "go back", close_site: "close the site",
+  delete_login: "delete a login", fill_password: "fill in a password", open_email_link: "open a link from an email", read_page: "read a page", click: "press something", fill: "fill in a form", go_back: "go back", close_site: "close the site", recall: "look in memory", remember: "save a note to memory",
 };
 
 function desk(state, all) {
@@ -341,6 +366,21 @@ function desk(state, all) {
         }, "line.danger"))))),
       list.length ? "" : el("p.empty", {}, `${name} has no logins yet. Add one, or ask ${name} to open an account.`),
       el("details", { open: !list.length }, el("summary", {}, "Add a login"), el("p", {}, `The login is locked on this computer before it is stored. ${name} can use it after you allow it, and never sees the password.`), form));
+  }
+
+  // ----- Memory
+  async function memory(sheet) {
+    const { notes } = await api("notes");
+    const typed = el("textarea", { id: "note", maxLength: 1000, rows: 3, required: true });
+    const form = el("form.add", { onsubmit: (event) => event.preventDefault() },
+      el("label", { htmlFor: "note" }, `What should ${name} remember?`), typed,
+      button("Save note", async () => { if (!form.reportValidity()) return; await api("notes/add", { text: typed.value }); await show(memory); }));
+    sheet.replaceChildren(
+      el("ul.rows", {}, notes.map(({ id, text, savedBy, savedAt }) => el("li.note", {}, el("p", {}, text),
+        el("span", {}, `${savedBy === "owner" ? "You" : name}, ${when(savedAt)}`),
+        el("div", {}, button("Delete", async () => { await api("notes/delete", { id }); await show(memory); }, "line.danger"))))),
+      notes.length ? "" : el("p.empty", {}, `${name} has not saved anything yet.`),
+      el("details", { open: !notes.length }, el("summary", {}, "Add a note"), el("p", {}, `${name} keeps these notes in every chat and every AI app. They are locked on this computer before they are stored. Only you can delete them. Don't write passwords here, because the AI can read the notes.`), form));
   }
 
   // ----- Activity
@@ -427,7 +467,7 @@ function desk(state, all) {
     }, 2_000);
   }
 
-  const tabs = [["Connect", connect], ["Email", emails], ["Logins", accounts], ["Activity", activity], ["Domain", ownDomain]];
+  const tabs = [["Connect", connect], ["Email", emails], ["Logins", accounts], ["Memory", memory], ["Activity", activity], ["Domain", ownDomain]];
   const bar = el("div.tabs", { role: "tablist", "aria-label": "What to see" }, tabs.map(([label, view]) => el("button", { type: "button", role: "tab", "aria-controls": "panel", onclick: () => show(view) }, label)));
   async function show(view, query) {
     clearInterval(timer);
@@ -439,7 +479,8 @@ function desk(state, all) {
 
   const others = el("ul.agents", {}, all.agents.map((agent) => el("li", {}, el("button", { type: "button", "aria-current": agent.address === state.address && "true", onclick: () => { look(agent.address); begin(); } },
     el("b", {}, shown(agent.name)), el("span", {}, agent.paused ? "Stopped" : titleOf(all, agent.job))))),
-    el("li", {}, el("button", { type: "button", onclick: () => setup(all) }, el("b", {}, "Add an agent"))));
+    el("li", {}, el("button", { type: "button", onclick: () => setup(all) }, el("b", {}, "Add an agent"))),
+    all.locked > 0 && el("li", {}, el("button", { type: "button", onclick: () => locked(all) }, el("b", {}, `Unlock ${all.locked} more`))));
   const saved = el("p", { role: "status" });
   const work = el("details", {}, el("summary", {}, "Change role and access"), rolePicker(all, state.job, async (job) => {
     try {
@@ -458,8 +499,10 @@ function desk(state, all) {
   app.replaceChildren(el("div.desk", {},
     el("aside", {}, brand(), others, el("div.card", {}, canvas), says, stop, work,
       recovery,
-      el("details", {}, el("summary", {}, "Remove from this computer"), el("p", {}, "The email and logins stay stored and locked. Your wallet and the recovery code bring them back. Save the code first."),
-        el("label", { htmlFor: "gone" }, "Type the address to remove it"), typed, button("Remove", async () => { await api("forget", { address: typed.value.trim() }); look(""); await begin(); }, "line"))),
+      el("details", {}, el("summary", {}, "Remove from this computer"), el("p", {}, "The email, logins and memory stay stored and locked. Your wallet and the recovery code bring them back. Save the code first."),
+        el("label", { htmlFor: "gone" }, "Type the address to remove it"), typed, button("Remove", async () => { await api("forget", { address: typed.value.trim() }); look(""); await begin(); }, "line")),
+      // The website shows this page with sample agents, where nothing is locked.
+      !all.setup && el("details", {}, el("summary", {}, "Lock Valid"), el("p", {}, "Your agents stop until you sign with your wallet again. Valid also locks when you restart the computer."), button("Lock now", async () => { await api("lock", {}); session = ""; await begin(); }, "line"))),
     el("main", {}, el("h1.hide", {}, `${name}, ${state.address}`), bar, panel)));
   drawState(); show(state.connectedAt ? emails : connect);
   api("logins").then((list) => { logins = list.length; drawState(); }, () => {});
@@ -469,7 +512,7 @@ async function begin() {
   const state = await api("state");
   names = state.steps;
   const agent = state.agents.find(({ address }) => address === current) ?? state.agents[0];
-  if (!agent) return setup(state);
+  if (!agent) return state.locked ? locked(state) : setup(state);
   look(agent.address);
   desk(agent, state);
 }

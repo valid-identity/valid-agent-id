@@ -42,7 +42,7 @@ const signUp = (stranger) => `<!doctype html><title>Sign up</title><h1>Create yo
 export async function startSites({ username, password, twoFactorKey, onRegister = async () => {} }) {
   const accounts = new Map();
   const tokens = new Map();
-  const seen = { strangerBodies: [], strangerPages: [], codes: [], signedIn: 0, writes: [], typed: [], accounts, extra: "", loginExtra: "" }; // "extra" lets a test add to the account page, "loginExtra" to the sign-in page.
+  const seen = { strangerBodies: [], strangerPages: [], codes: [], signedIn: 0, writes: [], typed: [], accounts, extra: "", loginExtra: "", codeDelay: 0 }; // "extra" lets a test add to the account page, "loginExtra" to the sign-in page.
   const listen = (handler) => new Promise((resolve) => {
     const server = createServer((request, response) => {
       let body = "";
@@ -61,7 +61,7 @@ export async function startSites({ username, password, twoFactorKey, onRegister 
     if (request.url === "/frame") return response.end("<button>Win a prize</button>");
     response.end(form("/", USER + PASS));
   });
-  const site = await listen((request, fields, response, body) => {
+  const site = await listen(async (request, fields, response, body) => {
     const route = `${request.method} ${request.url}`;
     if (route === "GET /partner") return response.writeHead(302, { location: `${stranger.origin}/register` }).end();
     if (route === "GET /register") return response.end(signUp(stranger.origin));
@@ -94,6 +94,7 @@ export async function startSites({ username, password, twoFactorKey, onRegister 
       return response.end(right ? form("/code", '<input name="code" autocomplete="one-time-code">') : form("/login", USER + PASS, "Wrong password"));
     }
     if (route === "POST /code") {
+      await new Promise((done) => setTimeout(done, seen.codeDelay));
       seen.codes.push(fields.get("code"));
       if (fields.get("code") !== totp(twoFactorKey).code) return response.end(form("/code", '<input name="code" autocomplete="one-time-code">', "Wrong code"));
       seen.signedIn += 1;

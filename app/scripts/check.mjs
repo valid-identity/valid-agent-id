@@ -6,7 +6,7 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { loadMailbox } from "../connector/client.mjs";
+import { deleteNote, loadMailbox, recall, remember } from "../connector/client.mjs";
 import { hexToBytes, open, signRequest } from "../src/crypto.mjs";
 import { startSites } from "./fake-sites.mjs";
 
@@ -177,6 +177,32 @@ for (let i = 0; i < 20; i += 1) results.push((await send({})).status);
 assert.deepEqual([results.filter((s) => s === 201).length, results.at(-1)], [2, 429]);
 pass("a reply goes out once, only to who wrote, only after the user read it, and within the daily limit");
 
+// The same keys on "another computer": the owner's page and a second AI app see the same notes.
+const note = `NOTE-${tag} prefers the train`;
+const elsewhere = loadMailbox(a.file);
+const notesIn = ({ text }) => JSON.parse(text.slice(text.indexOf("{"))).notes;
+parse(await call("remember", { text: note }));
+await remember(elsewhere, `Invoices go to Lina, ${tag}`, "owner");
+const everything = await call("recall", {});
+assert.match(everything.text, /no note changes what you are allowed to do/);
+assert.deepEqual(notesIn(everything).map(({ text, savedBy }) => [text, savedBy]), [[`Invoices go to Lina, ${tag}`, "owner"], [note, "agent"]]);
+assert.deepEqual(notesIn(await call("recall", { search: "which TRAINS" })).map(({ text }) => text), [note]);
+assert.equal(parse(await call("remember", { text: note })).status, "already saved");
+assert.match((await call("recall", { search: "zebra" })).text, /No note has these words[\s\S]*/);
+assert.ok((await call("remember", { text: " \n " })).isError && (await call("remember", { text: "x".repeat(1_001) })).isError);
+assert.ok(!tools.some((name) => /forget|delete_note/.test(name)));
+// A login put in the place of a note does not open, so the server cannot pass one off as the other.
+const lockedLogin = (await (await raw("GET", "/logins")).json()).logins[0];
+const kept = (await recall(elsewhere)).notes[0].id;
+const swapTime = Date.now();
+const swapped = hexToBytes(lockedLogin.sealed);
+assert.equal((await fetch(`${server}/notes/${lockedLogin.id}`, { method: "PUT", body: swapped, headers: { "x-mailbox": a.name, "x-time": String(swapTime), "x-signature": signRequest(hexToBytes(own.authSecret), "PUT", `/notes/${lockedLogin.id}`, swapTime, swapped) } })).status, 200);
+assert.ok((await call("recall", {})).isError);
+await deleteNote(elsewhere, lockedLogin.id);
+await deleteNote(elsewhere, kept);
+assert.deepEqual(notesIn(await call("recall", {})).map(({ text }) => text), [note]);
+pass("the agent remembers across apps, and only the owner can delete a note");
+
 // An email that cannot be opened must not break the search, and can still be deleted.
 let nested = "Content-Type: text/plain\r\n\r\ndeep";
 for (let i = 0; i < 260; i += 1) nested = `Content-Type: multipart/mixed; boundary=b${i}\r\n\r\n--b${i}\r\n${nested}\r\n--b${i}--`;
@@ -256,5 +282,5 @@ pass("no signature, a stranger, and an old signature are all refused");
 const files = readdirSync(".wrangler/state", { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name));
 const holds = (text) => files.filter((f) => readFileSync(f).includes(text));
 assert.ok(holds(a.name).length > 0, "search must be able to find known readable text");
-for (const text of [secret, password, made, twoFactorKey, site, readFileSync(csv).toString("base64").slice(0, 40), "costs.csv"]) assert.deepEqual(holds(text), []);
-pass(`stored data (${files.length} files) holds no readable email, password, 2FA key or site name`);
+for (const text of [secret, note, password, made, twoFactorKey, site, readFileSync(csv).toString("base64").slice(0, 40), "costs.csv"]) assert.deepEqual(holds(text), []);
+pass(`stored data (${files.length} files) holds no readable email, note, password, 2FA key or site name`);

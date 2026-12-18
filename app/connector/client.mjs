@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import MiniSearch from "minisearch";
 import PostalMime, { decodeWords } from "postal-mime";
 import { hexToBytes, lock, open, signRequest, unlock } from "../src/crypto.mjs";
 import { footer, replySubject } from "../src/reply.mjs";
@@ -189,10 +190,15 @@ export async function downloadAttachment(mailbox, id, number) {
   return typeof content === "string" ? new TextEncoder().encode(content) : new Uint8Array(content);
 }
 
-async function openLogins(mailbox) {
-  const { logins } = await (await call(mailbox, "/logins")).json();
-  return logins.map(({ id, sealed }) => ({ id, ...JSON.parse(new TextDecoder().decode(unlock(hexToBytes(sealed), mailbox.vaultSecret, `${id}/login`))) }));
+// Logins and notes are locked here, so the server can neither read nor change one. "part" keeps the two apart.
+async function openLocked(mailbox, kind, part) {
+  const { [kind]: rows } = await (await call(mailbox, `/${kind}`)).json();
+  return rows.map(({ id, sealed }) => ({ id, ...JSON.parse(new TextDecoder().decode(unlock(hexToBytes(sealed), mailbox.vaultSecret, `${id}/${part}`))) }));
 }
+const saveLocked = (mailbox, kind, part, id, value) => call(mailbox, `/${kind}/${id}`, "PUT", lock(json(value), mailbox.vaultSecret, `${id}/${part}`));
+
+const openLogins = (mailbox) => openLocked(mailbox, "logins", "login");
+const saveLogin = (mailbox, id, login) => saveLocked(mailbox, "logins", "login", id, login);
 
 async function findLogin(mailbox, id) {
   const login = (await openLogins(mailbox)).find((entry) => entry.id === id);
@@ -211,9 +217,6 @@ function loginPage(address) {
   if (!url || !(url.protocol === "https:" || (local && url.protocol === "http:"))) throw new SafeError("Give the https address of the sign-in page");
   return { url: url.origin + url.pathname, site: url.host };
 }
-
-const saveLogin = (mailbox, id, login) =>
-  call(mailbox, `/logins/${id}`, "PUT", lock(new TextEncoder().encode(JSON.stringify(login)), mailbox.vaultSecret, `${id}/login`));
 
 export async function addLogin(mailbox, browser, { address, username }) {
   const page = loginPage(address);
@@ -275,3 +278,42 @@ export async function deleteLogin(mailbox, browser, id) {
   await call(mailbox, `/logins/${id}`, "DELETE");
   return { deleted: id, site, username };
 }
+
+// ---------- Memory: short notes that stay when the chat, the AI app or the computer changes.
+
+export const MAX_NOTE = 1_000;
+const openNotes = async (mailbox) => (await openLocked(mailbox, "notes", "note")).sort((a, b) => b.savedAt - a.savedAt);
+
+export async function remember(mailbox, text, savedBy = "agent") {
+  const note = plainLines(text.split("\n").map(tidy).join("\n"));
+  if (!note) throw new SafeError("The note is empty");
+  const same = (await openNotes(mailbox)).find((old) => old.text === note && old.savedBy === savedBy);
+  if (same) return { id: same.id, status: "already saved" };
+  const id = crypto.randomUUID();
+  await saveLocked(mailbox, "notes", "note", id, { text: note, savedBy, savedAt: Date.now() });
+  return { id, status: "saved" };
+}
+
+// The server cannot read the notes, so the index is made here, in memory, each time. With 500 notes the whole
+// answer takes about 60 ms on the local server. Any of the words is enough and the best match comes first, also for another ending or a typo.
+// Known limit: it matches words, not meaning. The AI is told to try other words, and gets the newest notes if none match.
+const words = new Intl.Segmenter(undefined, { granularity: "word" }); // Also for languages that write without spaces.
+export function findNotes(notes, search) {
+  const index = new MiniSearch({ fields: ["text"], tokenize: (text) => [...words.segment(text)].filter((part) => part.isWordLike).map((part) => part.segment) });
+  index.addAll(notes);
+  const byId = new Map(notes.map((note) => [note.id, note]));
+  return index.search(search, { prefix: (word) => word.length > 2, fuzzy: (word) => word.length > 3 && 0.25 }).map(({ id }) => byId.get(id));
+}
+
+const NOTES_SHOWN = 30;
+export async function recall(mailbox, { search = "", limit = NOTES_SHOWN } = {}) {
+  const all = await openNotes(mailbox);
+  const found = search.trim() ? findNotes(all, search) : all;
+  const shown = (found.length ? found : all).slice(0, limit);
+  const note = !found.length && all.length ? "No note has these words. These are the newest ones. Try other words too"
+    : found.length > limit ? `${found.length - limit} more notes are not shown. Search with more exact words` : undefined;
+  return { notes: shown.map(({ savedAt, ...entry }) => ({ ...entry, savedAt: new Date(savedAt).toISOString(), ago: ago(savedAt) })), note };
+}
+
+// Only the owner does this, on their page. So no website or email can talk an agent into it.
+export const deleteNote = async (mailbox, id) => { await call(mailbox, `/notes/${id}`, "DELETE"); return { deleted: id }; };

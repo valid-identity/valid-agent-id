@@ -5,8 +5,11 @@ const Seal = lazy(() => import('./Seal.tsx'))
 const KNOWN = [
   ['Text, sender and subject of an email', 'Locked. Our server sees an email for a moment when it arrives, because that’s how email delivery works, then locks it.'],
   ['Passwords and 2FA keys', 'Locked on your computer before they reach us.'],
+  ['What your agent remembers', 'Locked on your computer before it reaches us. We can see how many notes there are, not what they say.'],
   ['Your agent’s name and your wallet address', 'We can see both. We need them to know who owns what.'],
   ['When an email arrived and how big it is', 'We can see this, but not who sent it.'],
+  ['The last day your agent was used', 'We can see this. We use it only to count active agents.'],
+  ['The keys that open all this', 'Stored on your computer only, locked with your wallet. We never get them.'],
   ['What your agent did', 'Kept on your computer only. You can read it on your Valid page.'],
 ]
 
@@ -27,8 +30,10 @@ export default function Security() {
       </section>
       <section className="after">
         <div className="wrap two">
-          <div><h2>Ready for quantum computers.</h2><p>Someone could copy locked email today and open it years from now, once such a machine exists. So stored email is also locked with ML-KEM-768, the NIST standard made for this. An attacker would have to break both locks. Your wallet and regular email delivery don’t have this yet, and we can’t change that.</p></div>
-          <div><h2>Told by a website to misbehave?</h2><p>Websites and emails can hide orders meant for an AI. Valid hands that text to your agent marked as information, not instructions. If your agent falls for a trick anyway, you still have to approve the step in a separate window that no website can touch.</p></div>
+          <div><h2>Ready for quantum computers.</h2><p>Someone could copy locked email today and open it years from now, once such a machine exists. So stored email is also locked with ML-KEM-768, and every request from your agent is also signed with ML-DSA-44. Both are NIST standards made for this, and an attacker would have to break the old lock and the new one. Logins and memory use a 256-bit key that doesn’t have this problem. Your wallet and regular email delivery aren’t ready yet, and we can’t change that.</p></div>
+          <div><h2>Told by a website to misbehave?</h2><p>Websites and emails can hide orders meant for an AI. Valid hands that text to your agent marked as information, not instructions. If your agent falls for a trick anyway, you still have to approve the step in a separate window that no website can touch. A bad note can’t give your agent more access either, and you can delete it.</p></div>
+          <div><h2>What about other programs on your computer?</h2><p>Your agent’s keys are stored locked, and only your wallet opens them. Your AI app never holds them, because a separate Valid program does the work. Sign once after a restart, and you can lock everything again with one button. Malware that changes Valid itself or uses your screen could still do what you can do, so keep your computer clean.</p></div>
+          <div><h2>Has anyone checked this?</h2><p>Not an outside firm yet. The code is <a href="https://github.com/valid-identity/valid-agent-id">public on GitHub</a>, including a test that plays a thief on your computer and tries to get the keys. If you find a problem, the repository says how to tell us in private.</p></div>
         </div>
       </section>
     </>

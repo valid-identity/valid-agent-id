@@ -47,6 +47,15 @@ test("a request signature only works for its own key, path and time", () => {
   assert.ok(!verifyRequest(owner.authKey, signature, "GET", "/messages", 1001));
   assert.ok(!verifyRequest(owner.authKey, "zz", "GET", "/messages", 1000));
 });
+test("a request needs both the post-quantum and the classic signature", () => {
+  const signature = signRequest(owner.authSecret, "GET", "/messages", 1000);
+  assert.equal(owner.authKey.length / 2, 1312 + 32); // ML-DSA-44 and Ed25519 public keys
+  assert.equal(signature.length / 2, 2420 + 64);
+  const other = signRequest(stranger.authSecret, "GET", "/messages", 1000);
+  const half = 2420 * 2;
+  assert.ok(!verifyRequest(owner.authKey, signature.slice(0, half) + other.slice(half), "GET", "/messages", 1000));
+  assert.ok(!verifyRequest(owner.authKey, other.slice(0, half) + signature.slice(half), "GET", "/messages", 1000));
+});
 test("a signed request cannot carry a different body", () => {
   const signature = signRequest(owner.authSecret, "PUT", "/logins/x", 1000, secret);
   assert.ok(verifyRequest(owner.authKey, signature, "PUT", "/logins/x", 1000, secret));

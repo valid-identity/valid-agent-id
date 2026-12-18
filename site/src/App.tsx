@@ -15,8 +15,8 @@ const Faq = () => <section className="first"><div className="wrap narrow">{ASKED
 
 const VIEWS: Record<string, [title: string, lead: string, body: ComponentType]> = {
   '/permissions/': ['Your agent asks. You decide.', 'Your agent works inside your AI app. Before signing in, sending or changing anything, a window opens on your computer and waits for your answer.', Permissions],
-  '/security/': ['You hold the only key.', 'Stored email and logins are locked with keys made from your wallet and your recovery code. We have neither.', Security],
-  '/tools/': ['17 tools. None of them reveal a password.', 'Valid plugs into your AI app as an MCP server, the standard way to give an AI new abilities. Your agent’s role decides which of these are switched on.', Tools],
+  '/security/': ['You hold the only key.', 'Stored email, logins and memory are locked with keys made from your wallet and your recovery code. We have neither.', Security],
+  '/tools/': ['19 tools. None of them reveal a password.', 'Valid plugs into your AI app as an MCP server, the standard way to give an AI new abilities. Your agent’s role decides which of these are switched on.', Tools],
   '/faq/': ['Questions and answers', 'Still wondering about something? Start here.', Faq],
 }
 
@@ -50,7 +50,7 @@ export default function App({ path }: { path: string }) {
       )}
       <footer>
         <div className="wrap">
-          <div><Brand /><p>An ID for AI agents: a name, an email address, saved logins and 2FA codes. The ID belongs to your wallet, and you approve what your agent does.</p></div>
+          <div><Brand /><p>An ID for AI agents: a name, an email address, saved logins, 2FA codes and memory. The ID belongs to your wallet, and you approve what your agent does.</p></div>
           <nav aria-label="Footer">{PAGES.map((p) => <a key={p.path} href={p.path}>{p.nav || (p.path === '/' ? 'Home' : 'Sign in')}</a>)}</nav>
           <small>© 2026 Valid. Released under the MIT License.</small>
         </div>

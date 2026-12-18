@@ -398,3 +398,38 @@ test("without Amazon an own domain still receives, and nothing is offered, check
   assert.deepEqual([later.records.length, later.arrived], [4, true]);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM domains").get().n, 1);
 });
+
+test("notes belong to one agent, and a full memory refuses new ones but keeps the old", async () => {
+  const { db, claim } = world();
+  const [nova, other] = [await claim("nova"), await claim("other")];
+  const id = crypto.randomUUID();
+  assert.equal((await nova.call("PUT", `/notes/${id}`, "locked")).status, 200);
+  assert.deepEqual((await (await other.call("GET", "/notes")).json()).notes, []);
+  assert.equal((await other.call("DELETE", `/notes/${id}`)).status, 404);
+  assert.equal((await nova.call("PUT", `/notes/${crypto.randomUUID()}`, "x".repeat(9_000))).status, 413);
+  assert.deepEqual((await (await nova.call("GET", "/logins")).json()).logins, []);
+  for (let i = 1; i < 500; i += 1) db.prepare("INSERT INTO notes VALUES ('nova', ?, 0, x'00')").run(crypto.randomUUID());
+  const full = await nova.call("PUT", `/notes/${crypto.randomUUID()}`, "one more");
+  assert.equal(full.status, 409);
+  assert.match((await full.json()).error, /memory is full/);
+  assert.equal((await nova.call("DELETE", `/notes/${id}`)).status, 200);
+  assert.equal((await nova.call("PUT", `/notes/${crypto.randomUUID()}`, "one more")).status, 200);
+});
+
+test("the public numbers count wallets, agents and who was used this week, and name nobody", async () => {
+  const { db, claim, request } = world();
+  const stats = async () => (await request("/stats")).json();
+  assert.deepEqual(await stats(), { wallets: 0, agents: 0, activeThisWeek: 0 });
+  const account = privateKeyToAccount(generatePrivateKey());
+  const nova = await claim("nova", { account });
+  await claim("emma", { account });
+  const mason = await claim("mason");
+  assert.deepEqual(await stats(), { wallets: 2, agents: 3, activeThisWeek: 0 }); // Made, but not used yet.
+  for (const agent of [nova, nova, mason]) await agent.call("GET", "/notes");
+  assert.deepEqual(await stats(), { wallets: 2, agents: 3, activeThisWeek: 2 });
+  db.exec("UPDATE mailboxes SET active_day = active_day - 7 WHERE name = 'mason'");
+  assert.deepEqual(await stats(), { wallets: 2, agents: 3, activeThisWeek: 1 });
+  const time = Date.now();
+  assert.equal((await request("/notes", { headers: { "x-mailbox": "mason", "x-time": String(time), "x-signature": "00" } })).status, 401);
+  assert.deepEqual((await stats()).activeThisWeek, 1); // A stranger cannot raise the number.
+});
