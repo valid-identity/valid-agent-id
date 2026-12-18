@@ -1,5 +1,6 @@
 import { getDomain } from "tldts";
 import { verifyMessage } from "viem";
+import { accountOf, startSession, walletOf } from "./account.mjs";
 import { bytesToHex, claimMessage, hexToBytes, seal, verifyRequest } from "./crypto.mjs";
 import { allowedName } from "./names.mjs";
 import { checkDomain, CHECKS_PER_DAY, describe, noteArrival, payForYear, removeAddress, replyAddress, setAddress } from "./domains.mjs";
@@ -270,6 +271,28 @@ async function identity(mailbox, request, url, body, env) {
   return json(await known());
 }
 
+const SESSIONS_PER_DAY = 50;
+
+// The website's account page. Only the website's own address may read the answers in a browser.
+async function account(request, url, env) {
+  const origin = request.headers.get("origin");
+  const allowed = (env.SITE_ORIGIN ?? "").split(",").includes(origin);
+  const cors = allowed ? { "access-control-allow-origin": origin, "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST", vary: "origin" } : {};
+  const answer = (body, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store", ...cors } });
+  if (request.method === "OPTIONS") return new Response(null, { status: allowed ? 204 : 403, headers: cors });
+  if (request.method === "POST" && url.pathname === "/account/session") {
+    if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) return answer({ error: "Request is too large" }, 413);
+    if (!(await takeTurn(request, env, "session", SESSIONS_PER_DAY))) return answer({ error: "Too many sign-ins from this connection today. Try again tomorrow" }, 429);
+    const { status, body } = await startSession((await request.json().catch(() => null)) ?? {}, env, tag);
+    return answer(body, status);
+  }
+  if (request.method === "GET" && url.pathname === "/account") {
+    const wallet = await walletOf(request.headers.get("authorization"), env, tag);
+    return wallet ? answer(await accountOf(wallet, env, FREE_AGENTS)) : answer({ error: "Sign in again" }, 401);
+  }
+  return answer({ error: "Not found" }, 404);
+}
+
 const proofFor = (env) => async (domain, wallet) => `valid-${(await tag(env, "domain", domain, wallet)).slice(0, 32)}`;
 
 // The agent's address on its owner's domain. Only the owner's page asks for these.
@@ -294,6 +317,7 @@ export default {
     if (request.method === "GET" && url.pathname === "/stats") return stats(env);
     const profile = request.method === "GET" && /^\/agents\/([a-z0-9-]{3,30})\.json$/.exec(url.pathname);
     if (profile) return agentProfile(profile[1], env);
+    if (url.pathname === "/account" || url.pathname.startsWith("/account/")) return account(request, url, env);
     const open = request.method === "POST" && { "/claim": claim, "/payments": recordPayment }[url.pathname]; // Without an address of one's own.
     const [, kind, id, ...rest] = url.pathname.split("/");
     const own = (kind === "address" && !rest.length) || (kind === "identity" && id === undefined);

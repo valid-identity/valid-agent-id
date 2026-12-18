@@ -122,3 +122,9 @@ fieldset{border:0;margin:0 0 24px;padding:0}legend{padding:0;margin-bottom:8px;f
 }
 @media(max-width:359px){header .social{display:none}header .btn{margin-left:auto}} /* too narrow next to Sign in; the footer still has them */
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}html{scroll-behavior:auto}.hop.on i::before{display:none}}
+.account h2{font-size:clamp(1.6rem,2.6vw,2.2rem);margin-bottom:14px}.account p{color:var(--mute)}.account .note{min-height:1.6em}
+.account .wallets{display:flex;flex-wrap:wrap;gap:12px;margin:22px 0}.account .wallets .btn{gap:10px}.account .wallets img{border-radius:4px}
+.account .who{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 24px;margin-bottom:22px}.account .who p{flex:1;min-width:14rem;margin:0}.account .who .btn{min-height:44px}
+.account .agents{list-style:none;padding:0;margin:0 0 40px;border-top:1px solid var(--line)}.account .agents li{padding:20px 0;border-bottom:1px solid var(--line)}
+.account .agents h3{font-size:1.3rem;margin-bottom:4px;text-transform:capitalize}.account .agents p{margin:2px 0}.account .mail{font:500 15px var(--mono);color:var(--text);overflow-wrap:anywhere}
+.account .add h3{font-size:1.15rem;margin-bottom:8px}.account pre{margin:12px 0;padding:14px 18px;background:var(--panel);border:1px solid var(--line);overflow-x:auto}.account pre code{font:500 14px var(--mono);color:var(--text)}.account a{color:var(--text)}

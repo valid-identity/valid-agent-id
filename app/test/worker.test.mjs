@@ -499,3 +499,48 @@ test("without a chain to read, nothing is registered and nothing is asked", asyn
     assert.equal((await nova.call("POST", "/identity", { tx: `0x${"1".repeat(64)}` })).status, 404);
   }
 });
+
+test("the website account: a wallet signature shows that wallet's agents and counts, nothing else", async () => {
+  const { accountMessage } = await import("../src/account.mjs");
+  const site = "https://valididentity.pro";
+  const { db, claim, request } = world({ SITE_ORIGIN: site });
+  const owner = privateKeyToAccount(generatePrivateKey());
+  const nova = await claim("nova", { account: owner });
+  await claim("other");
+  await nova.call("PUT", `/notes/${crypto.randomUUID()}`, "locked");
+  db.prepare("INSERT INTO identities VALUES ('nova', '27014', '0x01', 0)").run();
+
+  const signIn = async (account, change = {}) => {
+    const issuedAt = Date.now();
+    const signature = await account.signMessage({ message: accountMessage({ domain: "mail.test", wallet: account.address.toLowerCase(), issuedAt }) });
+    const text = JSON.stringify({ wallet: account.address, issuedAt, signature, ...change });
+    return request("/account/session", { method: "POST", body: text, headers: { origin: site, "content-length": String(text.length) } });
+  };
+  const view = (token, origin = site) => request("/account", { headers: { authorization: `Bearer ${token}`, origin } });
+
+  const session = await signIn(owner);
+  assert.equal(session.status, 200);
+  assert.equal(session.headers.get("access-control-allow-origin"), site);
+  const { token } = await session.json();
+  const seen = await view(token);
+  assert.equal(seen.status, 200);
+  const body = await seen.json();
+  assert.deepEqual(body.agents.map(({ name, address, agentId, notes, logins, emails }) => ({ name, address, agentId, notes, logins, emails })),
+    [{ name: "nova", address: "nova@mail.test", agentId: "27014", notes: 1, logins: 0, emails: 0 }]);
+  assert.equal(body.allowance, 2);
+  assert.ok(!JSON.stringify(body).includes("locked") && !("box_key" in body.agents[0])); // Counts only, never what is inside.
+
+  // Another wallet sees only its own, and a changed or old token, signature or time counts for nothing.
+  assert.deepEqual((await (await view((await (await signIn(privateKeyToAccount(generatePrivateKey()))).json()).token)).json()).agents, []);
+  assert.equal((await view(token.replace(/^0x./, "0x0"))).status, 401);
+  const [wallet, , mac] = token.split(".");
+  assert.equal((await view(`${wallet}.${Date.now() + 9e9}.${mac}`)).status, 401);
+  assert.equal((await view(`${wallet}.${Date.now() - 1}.${mac}`)).status, 401);
+  assert.equal((await signIn(owner, { signature: "0x00" })).status, 401);
+  assert.equal((await signIn(owner, { issuedAt: Date.now() - 10 * 60_000 })).status, 400);
+
+  // Only the website itself may read answers in a browser.
+  assert.equal((await view(token, "https://evil.example")).headers.get("access-control-allow-origin"), null);
+  assert.equal((await request("/account", { method: "OPTIONS", headers: { origin: "https://evil.example" } })).status, 403);
+  assert.equal((await request("/account", { method: "OPTIONS", headers: { origin: site } })).status, 204);
+});
