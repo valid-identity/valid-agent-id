@@ -11,6 +11,7 @@ import { connectFor } from "./connect.mjs";
 import { SafeError } from "./browser.mjs";
 import { addLogin, deleteEmails, deleteLogin, deleteNote, downloadAttachment, identity, isMine, listEmails, listLogins, MAX_NOTE, ownAddress, readEmail, recall, remember, seal } from "./client.mjs";
 import { createDesk, forgetMailbox, listAgents, lockedMailbox, lockMailbox, saveMailbox, unfinishedPayment, unlockMailbox } from "./home.mjs";
+import { today } from "./today.mjs";
 import { AREAS, cleanJob, LEVELS, ROLES, STEPS, SWITCHES } from "./jobs.mjs";
 
 const MAX_BODY = 64 * 1024;
@@ -152,6 +153,7 @@ export async function startPage({ mailboxes = allAgents(), onUnlock = () => {} }
     "POST notes/add": ({ text: note }, query, agent) => remember(needed(agent), text(note, "The note", MAX_NOTE), "owner"),
     "POST notes/delete": ({ id }, query, agent) => deleteNote(needed(agent), text(id, "The note")),
     "GET activity": (body, query, agent) => createDesk(needed(agent)).activity(),
+    "GET today": (body, query, agent) => today(createDesk(needed(agent)).activity(Infinity)),
     "POST job": ({ job }, query, agent) => { const clean = jobIn(job); createDesk(needed(agent)).setJob(clean); return { job: clean }; },
     "POST pause": ({ paused }, query, agent) => { createDesk(needed(agent)).pause(paused === true); return { paused: paused === true }; },
     "POST forget": ({ address }, query, agent) => {

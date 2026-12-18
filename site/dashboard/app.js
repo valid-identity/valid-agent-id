@@ -327,6 +327,16 @@ const TRIED = {
   delete_login: "delete a login", fill_password: "fill in a password", open_email_link: "open a link from an email", read_page: "read a page", click: "press something", fill: "fill in a form", go_back: "go back", close_site: "close the site", recall: "look in memory", remember: "save a note to memory",
 };
 
+// The "Today" line: what the agent did since midnight, from the log on this computer.
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+function todayText({ read, replied, sites, accounts, notes, blocked }) {
+  const parts = [
+    read && `${plural(read, "email")} read`, replied && `${plural(replied, "reply", "replies")} sent`, sites && `signed in to ${plural(sites, "site")}`,
+    accounts && plural(accounts, "new account"), notes && `${plural(notes, "note")} saved`, blocked && `${plural(blocked, "step")} stopped`,
+  ].filter(Boolean);
+  return parts.length ? `Today: ${parts.join(", ")}.` : "Today: nothing yet.";
+}
+
 function desk(state, all) {
   const name = shown(state.name);
   const title = () => titleOf(all, state.job);
@@ -334,6 +344,8 @@ function desk(state, all) {
   const says = el("p.says", { role: "status" });
   const stop = el("div.stop");
   const notice = el("p.problem", { role: "status" });
+  const todayLine = el("p.today");
+  const drawToday = () => api("today").then((counts) => { todayLine.textContent = todayText(counts); }, () => {});
   const panel = el("div.panel", { id: "panel", role: "tabpanel", tabIndex: -1 });
   let logins = 0;
   let agentId = null; // The number in the agent registry on Robinhood Chain, once the owner registered.
@@ -512,6 +524,7 @@ function desk(state, all) {
   const bar = el("div.tabs", { role: "tablist", "aria-label": "What to see" }, tabs.map(([label, view]) => el("button", { type: "button", role: "tab", "aria-controls": "panel", onclick: () => show(view) }, label)));
   async function show(view, query) {
     clearInterval(timer);
+    drawToday();
     [...bar.children].forEach((tab, i) => tab.setAttribute("aria-selected", String(tabs[i][1] === view)));
     const sheet = el("div"); // A slow view fills its own sheet, so it can never cover the one that was opened after it.
     panel.replaceChildren(sheet);
@@ -606,9 +619,11 @@ function desk(state, all) {
         el("label", { htmlFor: "gone" }, "Type the address to remove it"), typed, button("Remove", async () => { await api("forget", { address: typed.value.trim() }); look(""); await begin(); }, "line")),
       // The website shows this page with sample agents, where nothing is locked.
       !all.setup && el("details", {}, el("summary", {}, "Lock Valid"), el("p", {}, "Your agents stop until you sign with your wallet again. Valid also locks when you restart the computer."), button("Lock now", async () => { await api("lock", {}); session = ""; await begin(); }, "line"))),
-    el("main", {}, el("h1.hide", {}, `${name}, ${state.address}`), notice, bar, panel)));
+    el("main", {}, el("h1.hide", {}, `${name}, ${state.address}`), notice, todayLine, bar, panel)));
   drawState(); show(state.connectedAt ? emails : connect);
   api("logins").then((list) => { logins = list.length; drawState(); }, () => {});
+  // Each view sets its own timer, which a new view clears, so the line keeps its own.
+  const todayTimer = setInterval(() => { if (!document.contains(todayLine)) return clearInterval(todayTimer); if (!document.hidden) drawToday(); }, 30_000);
   api("identity").then(drawId, (error) => id.replaceChildren(el("p.problem", { role: "alert" }, error.message)));
   api("seal").then(drawSeal, () => {}); // The page works without it.
 }
