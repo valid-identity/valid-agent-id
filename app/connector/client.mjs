@@ -100,6 +100,7 @@ export const ownAddress = {
 export const identity = {
   read: async (mailbox) => (await call(mailbox, "/identity")).json(),
   record: async (mailbox, tx) => (await call(mailbox, "/identity", "POST", json({ tx }))).json(),
+  choose: async (mailbox, wanted) => (await call(mailbox, "/identity", "PUT", json({ wanted }))).json(),
 };
 
 // Whether these keys already open this name on the server.

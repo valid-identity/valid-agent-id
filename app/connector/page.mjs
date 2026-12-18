@@ -97,7 +97,7 @@ export async function startPage({ mailboxes = allAgents(), onUnlock = () => {} }
 
     // The first signature and the recovery code make the keys. Both stay here. With a code, the owner is
     // back on a new computer. Without one it is a new address, with a new code.
-    "POST setup/keys": async ({ name, wallet, signature, code, job }, query, agent, session) => {
+    "POST setup/keys": async ({ name, wallet, signature, code, job, publicId = true }, query, agent, session) => {
       const back = typeof code === "string" && code.trim() !== "";
       const used = back ? code.trim() : newRecoveryCode();
       let keys;
@@ -109,15 +109,15 @@ export async function startPage({ mailboxes = allAgents(), onUnlock = () => {} }
         if (await isMine(setup)) return keep(setup, session);
         throw new SafeError("This name, wallet and recovery code do not belong together");
       }
-      pending = { ...setup, wallet: text(wallet, "The wallet", 60), issuedAt: Date.now() };
+      pending = { ...setup, wallet: text(wallet, "The wallet", 60), issuedAt: Date.now(), publicId: publicId !== false };
       return { claim: claimMessage({ domain: DOMAIN, ...pending }) };
     },
     // Answers with "packs" (and "hold", when $VALID tiers are on) when the free agent of this wallet is used up. Nothing is claimed then.
     "POST setup/claim": async ({ signature }, query, agent, session) => {
       if (!pending) throw new SafeError("Start again with the name");
-      const { name, boxKey, authKey, issuedAt, wallet } = pending;
+      const { name, boxKey, authKey, issuedAt, wallet, publicId } = pending;
       await settlePayment();
-      const { address, packs, hold, error } = await post("/claim", { name, boxKey, authKey, issuedAt, wallet, signature: text(signature, "The signature") });
+      const { address, packs, hold, error } = await post("/claim", { name, boxKey, authKey, issuedAt, wallet, publicId, signature: text(signature, "The signature") });
       if (packs) return { packs, ...(hold && { hold }) };
       if (!address) throw Object.assign(new SafeError(error ?? "The server did not answer"), { hold });
       return keep({ ...pending, address }, session);
@@ -133,6 +133,7 @@ export async function startPage({ mailboxes = allAgents(), onUnlock = () => {} }
     "POST address/remove": (body, query, agent) => ownAddress.remove(needed(agent)),
     "POST address/pay": async (body, query, agent) => { const mailbox = needed(agent); await settlePayment(); return ownAddress.pay(mailbox); },
     "GET identity": (body, query, agent) => identity.read(needed(agent)),
+    "POST identity/choice": ({ wanted }, query, agent) => identity.choose(needed(agent), wanted === true),
     // "refused" means this transaction can never count. Any other problem passes, so it is asked again later.
     "POST identity": ({ tx }, query, agent) => identity.record(needed(agent), text(tx, "The transaction", 66)).catch((error) => { if (error.status === 400) return { refused: error.message }; throw error; }),
 

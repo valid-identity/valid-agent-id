@@ -148,7 +148,8 @@ try {
   await called(name);
   await tab.getByText(`Choose what ${Name} can do`).waitFor();
   await tab.getByRole("radio", { name: /Researcher/ }).check();
-  assert.equal(await tab.getByRole("checkbox", { checked: true }).count(), 1);
+  assert.equal(await tab.locator(".roles").getByRole("checkbox", { checked: true }).count(), 1);
+  assert.equal(await tab.getByRole("checkbox", { name: /free ID on Robinhood Chain/ }).isChecked(), true);
   await shot("setup-3-access");
   await tab.getByRole("button", { name: `Create ${Name}` }).click();
   await tab.getByText("Save your recovery code").waitFor();
@@ -410,6 +411,26 @@ try {
   assert.ok(shown.includes(`It goes out from admin@${domain}`));
   assert.equal((await listEmails(budi, { sent: true })).emails.length, 1);
   pass("an agent gets an address on an own domain, the owner pays for a year, and it answers from there");
+
+  // With Valid paying for IDs, the owner can say no until the ID is made. The local server pays for none,
+  // so the page is told that it does. The choice itself is stored on the real server.
+  const sponsored = async (route) => { const response = await route.fetch(); await route.fulfill({ response, json: { ...(await response.json()), sponsored: true } }); };
+  const identityCalls = /api\/identity(\/choice)?$/;
+  await tab.route(identityCalls, sponsored);
+  await tab.reload();
+  await tab.getByRole("button", { name: "Unlock with Test Wallet" }).click();
+  const offered = tab.locator("aside details", { hasText: "ID on Robinhood Chain" });
+  await offered.locator("summary").click();
+  await offered.getByText("free, after").waitFor();
+  await offered.getByRole("button", { name: "Don't make an ID" }).click();
+  await offered.getByText("gets no public ID").waitFor();
+  await shot("chain-id-off");
+  await offered.getByRole("button", { name: "Make the free ID" }).click();
+  await offered.getByRole("button", { name: "Don't make an ID" }).waitFor();
+  await tab.unroute(identityCalls, sponsored);
+  await tab.reload();
+  await tab.getByRole("button", { name: "Unlock with Test Wallet" }).click();
+  pass("the owner can turn the free public ID off and on until it is made");
 
   // A public ID in the agent registry on Robinhood Chain, sent from the wallet that owns the agent.
   const chainId = tab.locator("aside details", { hasText: "ID on Robinhood Chain" });

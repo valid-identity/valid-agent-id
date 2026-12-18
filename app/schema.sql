@@ -5,7 +5,8 @@ CREATE TABLE IF NOT EXISTS mailboxes (
   auth_key TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   active_day INTEGER NOT NULL DEFAULT 0, -- The last day it was used, as days since 1970. Only for counting.
-  stopped_at INTEGER -- Set while the wallet has more agents than it may use. Email still arrives.
+  stopped_at INTEGER, -- Set while the wallet has more agents than it may use. Email still arrives.
+  no_id INTEGER NOT NULL DEFAULT 0 -- 1 when the owner does not want Valid to make a public ID on Robinhood Chain.
 );
 CREATE INDEX IF NOT EXISTS mailboxes_by_wallet ON mailboxes (wallet);
 -- One row per payment. The transaction is the key, so it counts once. "kind" is agent (a pack of "agents")
