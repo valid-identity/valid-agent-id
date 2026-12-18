@@ -1,7 +1,13 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { REPO_URL } from './agent.ts'
 
+// Made of random keys, so it only exists in the browser. On the server, and until the page is running, the empty box stands in.
 const Seal = lazy(() => import('./Seal.tsx'))
+function TryTheLock() {
+  const [running, setRunning] = useState(false)
+  useEffect(() => setRunning(true), [])
+  return running ? <Suspense fallback={<div className="seal" />}><Seal /></Suspense> : <div className="seal" />
+}
 
 const KNOWN = [
   ['Text, sender and subject of an email', 'Locked. Our server sees an email for a moment when it arrives, because that’s how email delivery works, then locks it.'],
@@ -28,7 +34,7 @@ export default function Security() {
       <section className="light">
         <div className="wrap">
           <div className="intro"><h2>Try the lock.</h2><p>Type in the first box. The text is encrypted for real, right here in your browser, with X25519 and XChaCha20-Poly1305. Nothing you type is sent anywhere.</p></div>
-          <Suspense fallback={<div className="seal" />}><Seal /></Suspense>
+          <TryTheLock />
         </div>
       </section>
       <section>
