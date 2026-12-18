@@ -14,8 +14,8 @@ import { createDesk, forgetMailbox, listAgents, lockedMailbox, lockMailbox, save
 import { ABILITIES, cleanJob, ROLES, STEPS } from "./jobs.mjs";
 
 const MAX_BODY = 64 * 1024;
-const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml", png: "image/png", woff2: "font/woff2" };
-const FILES = new Set(["index.html", "app.js", "card.js", "agent.js", "style.css", "cloudflare.svg", "icon.png", "logo.png", "fonts/saira.woff2", "fonts/mona.woff2", "fonts/mono.woff2"]);
+const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml", png: "image/png", webp: "image/webp", woff2: "font/woff2" };
+const FILES = new Set(["index.html", "app.js", "card.js", "card-face.webp", "agent.js", "style.css", "cloudflare.svg", "icon.png", "logo.png", "fonts/saira.woff2", "fonts/mona.woff2", "fonts/mono.woff2"]);
 const HEADERS = {
   // Wallets put their own script into the page from outside, so this does not stop them.
   "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",

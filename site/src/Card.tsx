@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { still, type Agent } from './agent.ts'
-import { drawCard, fontsReady } from './drawCard.ts'
+import { cardReady, drawCard } from './drawCard.ts'
 import type { CardScene } from './scene.ts'
 
 const led = () => getComputedStyle(document.documentElement).getPropertyValue('--led').trim()
@@ -13,7 +13,7 @@ export default function Card({ agent, prints, foot }: { agent: Agent; prints: nu
 
   useEffect(() => {
     let gone = false
-    Promise.all([import('./scene.ts'), fontsReady()]).then(([{ mount }]) => {
+    Promise.all([import('./scene.ts'), cardReady()]).then(([{ mount }]) => {
       if (gone) return
       scene.current = mount(host.current!, art.current!, still())
       setSolid(true)
@@ -23,7 +23,7 @@ export default function Card({ agent, prints, foot }: { agent: Agent; prints: nu
 
   useEffect(() => {
     let gone = false
-    fontsReady().then(() => { if (!gone) { drawCard(art.current!, agent, led(), foot); scene.current?.update() } })
+    cardReady().then(() => { if (!gone) { drawCard(art.current!, agent, led(), foot); scene.current?.update() } })
     return () => { gone = true }
   }, [agent, foot, solid])
 

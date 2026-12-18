@@ -7,9 +7,20 @@ const MONO = '"Martian Mono Variable", monospace'
 const COLS = 50
 const ROWS = 60
 const CELL = 12
+// Where the robot portrait sits, like the photo on an ID. The 3D foil fades out over it.
+export const PHOTO = { x: W - COLS * CELL - 84, y: 118 }
 
-export const fontsReady = () => Promise.all([
-  document.fonts.load(`700 100px ${SANS}`), document.fonts.load(`500 34px ${MONO}`),
+// The card surface, made in Google Flow. Loaded once, in the browser only. Without it the card stays flat ink.
+let surface: HTMLImageElement | undefined
+let loading: Promise<void> | undefined
+const loadSurface = () => {
+  const img = new Image()
+  img.src = new URL('./card-face.webp', import.meta.url).href
+  return img.decode().then(() => { surface = img }, () => {})
+}
+
+export const cardReady = () => Promise.all([
+  document.fonts.load(`700 100px ${SANS}`), document.fonts.load(`500 34px ${MONO}`), loading ??= loadSurface(),
 ])
 
 // Card outline: two cut corners, two round ones. Shared by the flat card and the 3D one.
@@ -50,18 +61,31 @@ function bust(name: string, asleep: boolean) {
   for (const a of [0.32, 0.68]) box(Math.round(x + w * a - eye[0] / 2), Math.round(y + h * 0.41 - eye[1] / 2), eye[0], eye[1], 0, '#fff')
   const teeth = pick([1, 3, 5])
   for (let i = 0; i < teeth; i++) box(Math.round(COLS / 2 - 4 + (i * 9) / teeth), Math.round(y + h * 0.77), teeth > 1 ? 1 : 8, 2, 0, '#000')
-  return g.getImageData(0, 0, COLS, ROWS).data
+  const data = g.getImageData(0, 0, COLS, ROWS).data
+  // Then the same canvas becomes a black silhouette, to clear the card behind the robot.
+  g.globalCompositeOperation = 'source-in'; g.fillStyle = '#000'; g.fillRect(0, 0, COLS, ROWS)
+  return { data, shape: c }
 }
 
 export function drawCard(canvas: HTMLCanvasElement, agent: Agent, led: string, foot = '3 logins   2FA on   owner: you', mark = 'sample', asleep = false) {
   canvas.width = W; canvas.height = H
   const g = canvas.getContext('2d')!
   g.beginPath(); outline(g); g.clip()
-  g.fillStyle = '#0c1217'; g.fillRect(0, 0, W, H)
-  g.strokeStyle = '#ffffff0b'; g.lineWidth = 2
-  for (let y = 8; y < H; y += 12) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke() }
+  if (surface) {
+    const s = Math.max(W / surface.naturalWidth, H / surface.naturalHeight), w = surface.naturalWidth * s, h = surface.naturalHeight * s
+    g.drawImage(surface, (W - w) / 2, (H - h) / 2, w, h)
+    // Faint engraving: a wash of the metal's own colour dims the bright lines and leaves the metal as it is.
+    g.fillStyle = '#21232399'; g.fillRect(0, 0, W, H)
+  } else {
+    g.fillStyle = '#0c1217'; g.fillRect(0, 0, W, H)
+    g.strokeStyle = '#ffffff0b'; g.lineWidth = 2
+    for (let y = 8; y < H; y += 12) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke() }
+  }
 
-  const face = bust(agent.name, asleep), ox = W - COLS * CELL - 84, oy = 118
+  const { data: face, shape } = bust(agent.name, asleep), ox = PHOTO.x, oy = PHOTO.y
+  // Keep the engraving off the robot, like the plain photo window on an ID.
+  g.save(); g.globalAlpha = 0.85; g.shadowColor = '#000'; g.shadowBlur = 60
+  g.drawImage(shape, ox, oy, COLS * CELL, ROWS * CELL); g.restore()
   for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
     const v = face[(y * COLS + x) * 4] / 255
     g.fillStyle = v > 0.95 ? '#ffffff' : v > 0.03 ? led : '#ffffff14'

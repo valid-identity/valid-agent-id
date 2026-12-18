@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { H, MARK, W, outline } from './drawCard.ts'
+import { H, MARK, PHOTO, W, outline } from './drawCard.ts'
 
 const CW = 3.2, CH = (CW * H) / W, THICK = 0.05
 
@@ -76,6 +76,10 @@ export function mount(host: HTMLElement, art: HTMLCanvasElement, still: boolean)
     for (let i = 0; i < 44; i++) { g.beginPath(); g.ellipse(700, 400, 235, 74, (i * Math.PI) / 44, 0, 7); g.stroke() }
     g.globalAlpha = 0.3; g.fillStyle = '#fff'; g.font = '700 30px "Saira Variable", sans-serif'
     for (let y = 0; y < 30; y++) for (let x = 0; x < 16; x++) g.fillText('VALID', x * 118 - (y % 2) * 59, y * 40 + 10)
+    // Gone over the portrait column, so any robot stays clear. The ring at the left is kept whole.
+    const fade = g.createLinearGradient(PHOTO.x - 40, 0, PHOTO.x + 60, 0)
+    fade.addColorStop(0, '#0000'); fade.addColorStop(1, '#000000f0')
+    g.globalAlpha = 1; g.globalCompositeOperation = 'destination-out'; g.fillStyle = fade; g.fillRect(0, 0, W, H)
   })
   const foil = new THREE.ShaderMaterial({
     uniforms: { mask: { value: mask }, tilt: { value: new THREE.Vector2() } },

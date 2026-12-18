@@ -1,6 +1,6 @@
 // Copied from app by "npm run card". Change it there.
 import { toAgent } from "../src/agent.ts";
-import { drawCard, fontsReady } from "../src/drawCard.ts";
+import { cardReady, drawCard } from "../src/drawCard.ts";
 
 const app = document.querySelector("#app");
 const led = getComputedStyle(document.documentElement).getPropertyValue("--led").trim();
@@ -518,4 +518,4 @@ async function begin() {
   desk(agent, state);
 }
 
-fontsReady().then(begin).catch((error) => app.replaceChildren(el("p.lost", { role: "alert" }, error.message)));
+cardReady().then(begin).catch((error) => app.replaceChildren(el("p.lost", { role: "alert" }, error.message)));
