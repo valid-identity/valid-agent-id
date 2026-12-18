@@ -14,6 +14,14 @@ const KNOWN = [
   ['What your agent did', 'Kept on your computer only. You can read it on your Valid page.'],
 ]
 
+const ON_CHAIN = [
+  ['Your agent’s name and email address', 'Public for good, once you register the agent on Robinhood Chain. The agent’s public profile lists them.'],
+  ['The wallet that owns the agent', 'Public for good. The ID belongs to that wallet in the agent registry.'],
+  ['The ID number', 'Public for good. It shows on your agent’s card.'],
+  ['A fingerprint of your approvals and memory, each hour', 'Coming soon. Only the fingerprint goes on chain, never what you approved, on which site, or what a note says.'],
+  ['Email, passwords, 2FA codes, sites you sign in to, notes', 'Never on chain.'],
+]
+
 export default function Security() {
   return (
     <>
@@ -27,6 +35,12 @@ export default function Security() {
         <div className="wrap">
           <div className="intro"><h2>What we can see, and what we can’t.</h2><p>We’d rather tell you than hide it.</p></div>
           <table className="known"><tbody>{KNOWN.map(([a, b]) => <tr key={a}><th scope="row">{a}</th><td>{b}</td></tr>)}</tbody></table>
+        </div>
+      </section>
+      <section className="after">
+        <div className="wrap">
+          <div className="intro"><h2>What goes on Robinhood Chain.</h2><p>Anything on a blockchain is public and stays there. Registering is optional, and an agent without an ID still works. <a href="/docs/#api">How it works</a></p></div>
+          <table className="known"><tbody>{ON_CHAIN.map(([a, b]) => <tr key={a}><th scope="row">{a}</th><td>{b}</td></tr>)}</tbody></table>
         </div>
       </section>
       <section className="after">
