@@ -11,7 +11,7 @@
   // or domain years are not sold. VALID_TOKEN, the $VALID address, turns on holder tiers once the token exists. Own domains also need SES_KEY_ID,
   // SES_SECRET and SES_REGION as secrets. Without any of these nothing is sold.
   // SITE_ORIGIN lists the website addresses that may read the account page in a browser. Live: https://valididentity.pro.
-  "vars": { "DOMAIN_PRICE": "10", "PAY_TO": "0xabababababababababababababababababababab", "RPC_URL": "http://127.0.0.1:8798", "MAIL_DOMAIN": "mail.test", "SERVER_SECRET": "local-test-only", "DAILY_REPLIES_TOTAL": 90000, "CLAIMS_PER_DAY": 10000, "DOMAINS_PER_DAY": 10000, "SITE_ORIGIN": "http://localhost:4360,http://localhost:4361" },
+  "vars": { "DOMAIN_PRICE": "12", "PAY_TO": "0xabababababababababababababababababababab", "RPC_URL": "http://127.0.0.1:8798", "MAIL_DOMAIN": "mail.test", "SERVER_SECRET": "local-test-only", "DAILY_REPLIES_TOTAL": 90000, "CLAIMS_PER_DAY": 10000, "DOMAINS_PER_DAY": 10000, "SITE_ORIGIN": "http://localhost:4360,http://localhost:4361" },
   // Reads the $VALID balances that agents depend on (src/holders.mjs).
   "triggers": { "crons": ["17 * * * *"] },
   "send_email": [{ "name": "EMAIL" }],

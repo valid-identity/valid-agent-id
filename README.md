@@ -78,7 +78,7 @@ The encryption code is in [`app/src/crypto.mjs`](app/src/crypto.mjs) and uses th
 | First agent per wallet | Free |
 | More agents | Packs paid once on Robinhood Chain: 1 agent for 3 USDG, 5 for 10 USDG, 10 for 15 USDG |
 | Receiving email at your own domain | Free |
-| Replying from your own domain | 10 USDG a year (not available yet) |
+| Replying from your own domain | 12 USDG a year (not available yet) |
 | ID on Robinhood Chain | Only the network fee, paid in ETH from your wallet |
 
 ## Local development

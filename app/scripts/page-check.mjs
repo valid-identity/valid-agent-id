@@ -49,7 +49,7 @@ const PORT = "8797";
 process.env.VALID_SERVER = process.env.SERVER = `http://localhost:${PORT}`;
 const wrangler = ["--yes", "wrangler@4.169.1"];
 execFileSync("npx", [...wrangler, "d1", "execute", "DB", "--local", "--persist-to", join(dir, "db"), "--file", "schema.sql"], { stdio: "ignore" });
-const server = spawn("npx", [...wrangler, "dev", "--port", PORT, "--persist-to", join(dir, "db"), "--var", "PRETEND_SES:on", "--var", "DOMAIN_PRICE:12"], { stdio: "ignore", detached: true });
+const server = spawn("npx", [...wrangler, "dev", "--port", PORT, "--persist-to", join(dir, "db"), "--var", "PRETEND_SES:on"], { stdio: "ignore", detached: true });
 const stopServer = () => { try { process.kill(-server.pid, "SIGTERM"); } catch { /* Already gone. */ } };
 process.once("exit", stopServer);
 for (let tries = 0; !(await fetch(process.env.SERVER).catch(() => null)); tries += 1) {
