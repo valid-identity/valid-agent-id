@@ -4,7 +4,7 @@ import { accountOf, startSession, walletOf } from "./account.mjs";
 import { bytesToHex, claimMessage, hexToBytes, seal, verifyRequest } from "./crypto.mjs";
 import { allowedName } from "./names.mjs";
 import { checkDomain, CHECKS_PER_DAY, describe, noteArrival, payForYear, removeAddress, replyAddress, setAddress } from "./domains.mjs";
-import { agentIdIn, profileOf, REGISTRY } from "./identity.mjs";
+import { agentIdIn, holderOf, profileOf, REGISTRY } from "./identity.mjs";
 import { ALLOWANCE, dailyCheck, freshHolding, holdersOn, settle, standing, TIERS } from "./holders.mjs";
 import { memoryChanged, noteLog, sealHour, sealOf } from "./seal.mjs";
 import { profileUri, sponsorIds, sponsoring } from "./sponsor.mjs";
@@ -282,7 +282,10 @@ async function identity(mailbox, request, url, body, env) {
     const row = await registered(mailbox, env);
     // "sponsored": Valid registers the ID itself after the agent is first used, and moves it to the owner,
     // unless "wanted" is false. "started": the registration is under way and can no longer be called off.
-    return { uri: env.SERVER_URL ? profileUri(env, mailbox) : `${url.origin}/agents/${mailbox}.json`, sponsored: sponsoring(env), wanted: !row.no_id, started: Boolean(row.started), wallet: row.wallet, registry: REGISTRY, chain: CHAIN_ID, agentId: row.agent_id ?? null, open: readsChain(env), stopped: row.stopped_at !== null, short: await standing(env, row.wallet) };
+    // "holder": the wallet that has the ID token now, once there is one and the chain answers. A sponsored
+    // ID counts only after it reached the owner, so a move under way never shows as moved away.
+    const holder = row.agent_id && readsChain(env) ? await holderOf(env, row.agent_id) : null;
+    return { uri: env.SERVER_URL ? profileUri(env, mailbox) : `${url.origin}/agents/${mailbox}.json`, sponsored: sponsoring(env), wanted: !row.no_id, started: Boolean(row.started), wallet: row.wallet, registry: REGISTRY, chain: CHAIN_ID, agentId: row.agent_id ?? null, holder, open: readsChain(env), stopped: row.stopped_at !== null, short: await standing(env, row.wallet) };
   };
   const now = await known();
   if (request.method === "PUT") {

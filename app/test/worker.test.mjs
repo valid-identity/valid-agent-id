@@ -467,7 +467,12 @@ test("the owner's wallet registers an agent once, and the profile names the numb
   const account = wallet();
   let receipt = null;
   let asked = 0;
-  t.mock.method(globalThis, "fetch", async () => { asked += 1; if (receipt === "down") throw new Error("down"); return Response.json({ result: receipt }); });
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    if (JSON.parse(init.body).method !== "eth_getTransactionReceipt") throw new Error("not this test"); // Who holds the token: see the test of a moved ID.
+    asked += 1;
+    if (receipt === "down") throw new Error("down");
+    return Response.json({ result: receipt });
+  });
   const { claim, request, packFor } = world({ RPC_URL: "http://chain" });
   packFor(account);
   const nova = await claim("nova", { account });
@@ -476,7 +481,7 @@ test("the owner's wallet registers an agent once, and the profile names the numb
   const profile = async (name) => { const r = await request(`/agents/${name}.json`); return { status: r.status, ...(await r.json()) }; };
 
   const before = await ask(nova, "GET");
-  assert.deepEqual(before, { status: 200, uri: "http://x/agents/nova.json", wallet: account.address.toLowerCase(), registry: REGISTRY, chain: 4663, agentId: null, sponsored: false, wanted: true, started: false, open: true, stopped: false, short: null });
+  assert.deepEqual(before, { status: 200, uri: "http://x/agents/nova.json", wallet: account.address.toLowerCase(), registry: REGISTRY, chain: 4663, agentId: null, holder: null, sponsored: false, wanted: true, started: false, open: true, stopped: false, short: null });
   assert.deepEqual([(await profile("nova")).services[0].endpoint, (await profile("nova")).registrations], ["nova@mail.test", []]);
   assert.equal((await profile("nobody")).status, 404);
 
@@ -690,6 +695,11 @@ function sponsorChain(t) {
     if (method === "eth_gasPrice") return ok("0x989680");
     if (method === "eth_getBalance") return ok(`0x${chain.balance.toString(16)}`);
     if (method === "eth_getTransactionReceipt") return ok(chain.hold ? null : chain.receipts.get(params[0]) ?? null);
+    if (method === "eth_call") { // ownerOf(tokenId) on the registry, as an ERC-721 answers it.
+      assert.deepEqual([params[0].to, params[0].data.slice(0, 10)], [REGISTRY, "0x6352211e"]);
+      const holder = chain.owners.get(BigInt(`0x${params[0].data.slice(10)}`));
+      return holder ? ok(`0x${holder.slice(2).padStart(64, "0")}`) : Response.json({ error: { code: 3, message: "execution reverted" } });
+    }
     assert.equal(method, "eth_sendRawTransaction");
     if (chain.broke) return Response.json({ error: { code: -32000, message: "insufficient funds for gas" } });
     const tx = parseTransaction(params[0]);
@@ -715,6 +725,28 @@ function sponsorChain(t) {
   });
   return chain;
 }
+
+test("the owner page learns who holds the ID token now, and a move under way never counts as moved away", async (t) => {
+  const { sponsorIds } = await import("../src/sponsor.mjs");
+  const chain = sponsorChain(t);
+  const { env, claim } = world({ RPC_URL: "http://chain", SPONSOR_KEY: generatePrivateKey(), SERVER_URL: "https://api.valid.test" });
+  const owner = wallet();
+  const nova = await claim("nova", { account: owner });
+  const identity = async () => (await nova.call("GET", "/identity")).json();
+  await nova.call("GET", "/notes");
+  chain.failTransfer = true; // Registered by Valid, not moved yet: no ID shown, so nothing to warn about.
+  await sponsorIds(env, Date.now(), async () => {});
+  assert.deepEqual([(await identity()).agentId, (await identity()).holder], [null, null]);
+  chain.failTransfer = false;
+  await sponsorIds(env, Date.now() + 26 * 3_600_000, async () => {});
+  const { agentId, holder, wallet: owns } = await identity();
+  assert.deepEqual([agentId !== null, holder, owns], [true, owner.address.toLowerCase(), owner.address.toLowerCase()]);
+  const elsewhere = wallet().address.toLowerCase();
+  chain.owners.set(BigInt(agentId), elsewhere); // The owner sold or sent the token.
+  assert.deepEqual([(await identity()).holder, (await identity()).wallet], [elsewhere, owner.address.toLowerCase()]); // Valid still follows the owner's wallet.
+  chain.owners.delete(BigInt(agentId)); // Burned, or the chain does not say.
+  assert.equal((await identity()).holder, null);
+});
 
 test("Valid registers the ID of a used agent, moves it to the owner's wallet, and never twice", async (t) => {
   const { sponsorIds } = await import("../src/sponsor.mjs");
