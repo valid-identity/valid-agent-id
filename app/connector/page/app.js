@@ -1,5 +1,5 @@
 import { toAgent } from "./agent.js";
-import { drawCard, fontsReady } from "./card.js";
+import { cardReady, drawCard } from "./card.js";
 
 const app = document.querySelector("#app");
 const led = getComputedStyle(document.documentElement).getPropertyValue("--led").trim();
@@ -517,4 +517,4 @@ async function begin() {
   desk(agent, state);
 }
 
-fontsReady().then(begin).catch((error) => app.replaceChildren(el("p.lost", { role: "alert" }, error.message)));
+cardReady().then(begin).catch((error) => app.replaceChildren(el("p.lost", { role: "alert" }, error.message)));

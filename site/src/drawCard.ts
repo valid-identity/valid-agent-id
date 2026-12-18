@@ -7,9 +7,20 @@ const MONO = '"Martian Mono Variable", monospace'
 const COLS = 50
 const ROWS = 60
 const CELL = 12
+// Where the robot portrait sits, like the photo on an ID. The 3D foil fades out over it.
+export const PHOTO = { x: W - COLS * CELL - 84, y: 118, w: COLS * CELL, h: ROWS * CELL }
 
-export const fontsReady = () => Promise.all([
-  document.fonts.load(`700 100px ${SANS}`), document.fonts.load(`500 34px ${MONO}`),
+// The card surface, made in Google Flow. Loaded once, in the browser only. Without it the card stays flat ink.
+let surface: HTMLImageElement | undefined
+let loading: Promise<void> | undefined
+const loadSurface = () => {
+  const img = new Image()
+  img.src = new URL('./card-face.webp', import.meta.url).href
+  return img.decode().then(() => { surface = img }, () => {})
+}
+
+export const cardReady = () => Promise.all([
+  document.fonts.load(`700 100px ${SANS}`), document.fonts.load(`500 34px ${MONO}`), loading ??= loadSurface(),
 ])
 
 // Card outline: two cut corners, two round ones. Shared by the flat card and the 3D one.
@@ -57,11 +68,16 @@ export function drawCard(canvas: HTMLCanvasElement, agent: Agent, led: string, f
   canvas.width = W; canvas.height = H
   const g = canvas.getContext('2d')!
   g.beginPath(); outline(g); g.clip()
-  g.fillStyle = '#0c1217'; g.fillRect(0, 0, W, H)
-  g.strokeStyle = '#ffffff0b'; g.lineWidth = 2
-  for (let y = 8; y < H; y += 12) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke() }
+  if (surface) {
+    const s = Math.max(W / surface.naturalWidth, H / surface.naturalHeight), w = surface.naturalWidth * s, h = surface.naturalHeight * s
+    g.drawImage(surface, (W - w) / 2, (H - h) / 2, w, h)
+  } else {
+    g.fillStyle = '#0c1217'; g.fillRect(0, 0, W, H)
+    g.strokeStyle = '#ffffff0b'; g.lineWidth = 2
+    for (let y = 8; y < H; y += 12) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke() }
+  }
 
-  const face = bust(agent.name, asleep), ox = W - COLS * CELL - 84, oy = 118
+  const face = bust(agent.name, asleep), ox = PHOTO.x, oy = PHOTO.y
   for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
     const v = face[(y * COLS + x) * 4] / 255
     g.fillStyle = v > 0.95 ? '#ffffff' : v > 0.03 ? led : '#ffffff14'
