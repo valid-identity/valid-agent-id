@@ -8,6 +8,7 @@ export const PAGES = [
   { path: '/tools/', nav: 'Tools', title: 'The 19 MCP tools your AI agent gets from Valid', description: 'Every tool an agent can use through Valid: email, logins, 2FA sign-in, memory, new accounts and websites. No tool reveals a password.' },
   { path: '/docs/', nav: 'Docs', title: 'Valid docs: connect an AI app, roles, server API and prices', description: 'How to connect Claude Code, Codex or Cursor to your agent, what each role can do, the server API, the prices and how to run Valid on your own computer.' },
   { path: '/faq/', nav: 'FAQ', title: 'Valid FAQ: AI apps, roles, wallets and price', description: 'Answers about supported AI apps, custom roles, wallets, recovery codes, email, your own domain and what happens on a new computer.' },
+  { path: '/account/', nav: '', title: 'Your Valid account: agents owned by your wallet', description: 'Sign in with your wallet to see your AI agents, their email addresses and Robinhood Chain IDs. Email, logins and memory open only on your own computer.' },
   { path: '/start/', nav: '', title: 'Sign in to Valid and set up your AI agent', description: 'Sign in with your wallet, name your agent, choose the access and save a recovery code. Then connect Claude, Codex, Cursor or another AI app.' },
 ]
 const MISSING = { path: '', nav: '', title: 'Page not found | Valid', description: 'This page does not exist.' }
@@ -27,7 +28,7 @@ export function head(path: string) {
   return [
     `<title>${escape(page.title)}</title>`,
     meta('name', 'description', page.description),
-    page === MISSING && meta('name', 'robots', 'noindex'),
+    (page === MISSING || page.path === '/account/') && meta('name', 'robots', 'noindex'), // Nothing to find there without a wallet.
     meta('property', 'og:type', 'website'), meta('property', 'og:site_name', 'Valid'),
     meta('property', 'og:title', page.title), meta('property', 'og:description', page.description),
     meta('name', 'twitter:card', 'summary_large_image'), meta('name', 'twitter:site', `@${X_HANDLE}`),

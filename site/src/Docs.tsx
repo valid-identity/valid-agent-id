@@ -23,6 +23,8 @@ const PUBLIC = [
   ['GET /stats', 'Three totals: wallets, agents, and agents used in the last 7 days. Anyone can read it.'],
   ['POST /claim', 'Makes a new agent. The wallet signs the name and the agent’s public keys. Two agents per wallet are free, after that the answer is 402 with the price.'],
   ['POST /payments', 'Takes a transaction hash and checks the USDG transfer on Robinhood Chain.'],
+  ['POST /account/session', 'Signs the owner in to the website. The wallet signs one message that opens no email or logins and moves no money. The answer is a sign-in that lasts a day.'],
+  ['GET /account', 'For that sign-in: the agents the wallet owns, with names, addresses, ID numbers and counts. Never what is inside.'],
   ['GET /agents/<name>.json', 'The public profile of one agent in the ERC-8004 format. Once the owner registered the agent on Robinhood Chain, it lists the ID number. Anyone can read it.'],
 ]
 
