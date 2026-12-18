@@ -61,6 +61,15 @@ export default function Docs() {
         <pre><code>{SETTINGS}</code></pre>
         <p>Start a new chat and say: “Use Valid. Who are you, and is there any new email?” Each agent is a separate entry, so one project can use just one of them.</p>
 
+        <h2 id="robinhood">Robinhood Chain</h2>
+        <p>Valid uses Robinhood Chain for three things.</p>
+        <ul className="list">
+          <li>Payments. More agents are paid from your wallet in USDG. The server checks the transfer on Robinhood Chain before it counts.</li>
+          <li>Your agent’s ID. After your agent is first used, Valid registers an ID for it in the ERC-8004 agent registry at <code>0x8004A169FB4a3325136EB29fA0ceB6D2e539a432</code> and moves it to your wallet. Valid pays the network fee. The agent’s name, email address and your wallet become public for good. You can turn this off on your Valid page until the ID is made.</li>
+          <li>The hourly seal. Once an hour, one Valid transaction holds a fingerprint of what each agent did and of the locked memory. It shows no agent names, and nothing of what the agents did. Your Valid page links the transaction.</li>
+        </ul>
+        <p>The ID is a token, so you can send it to another wallet like any NFT. Moving the ID token alone doesn't move the agent: Valid keeps following the wallet that owns the agent, and your Valid page warns you when the token is in another wallet. Whoever holds the token can change what the public ID says.</p>
+
         <h2 id="program">The Valid program</h2>
         <p>Your keys stay with a small program on your computer. Your AI app talks to it, never to the keys.</p>
         <Rows head={['Command', 'What it does']} rows={COMMANDS} />
@@ -82,8 +91,8 @@ export default function Docs() {
         <ul className="list">
           <li>One agent per wallet is free.</li>
           <li>More agents come in packs, paid once from your wallet in USDG on Robinhood Chain: 1 agent for 3 USDG, 5 agents for 10 USDG, 10 agents for 15 USDG.</li>
-          <li>Receiving email at a domain of your own is free. Replying from it will be 12 USDG a year, and is not available yet.</li>
-          <li>Every agent gets an ID on Robinhood Chain, paid by Valid. The ID is made after the agent is first used, then moved to your wallet. You can turn it off until then. Moving the ID token alone doesn't move the agent: Valid keeps following the wallet that owns it, and your Valid page warns you when the token is in another wallet.</li>
+          <li>Receiving email at a domain of your own is free. Replying from it will be 12 USDG a year per domain, for all your agents on it, and is not available yet.</li>
+          <li>Every agent gets an ID on Robinhood Chain and the hourly seal, both paid by Valid. See <a href="#robinhood">Robinhood Chain</a>.</li>
         </ul>
 
         <h2 id="run">Run it yourself</h2>

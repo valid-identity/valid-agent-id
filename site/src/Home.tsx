@@ -11,6 +11,16 @@ const WORKS_WITH = [
   ['Gemini CLI', 'gemini.svg'], ['JetBrains AI', 'jetbrains.svg'], ['Zed', 'zed.svg'], ['Warp', 'warp.svg'], ['Cline', 'cline.svg'],
   ['Goose', 'goose.svg'], ['OpenCode', 'opencode.svg'], ['Hermes Agent', 'hermes-agent.png'], ['Other MCP apps', 'mcp.svg'],
 ]
+// The same prices as the Docs and the FAQ. Change them together.
+const FREE_TO_START = [
+  ['Your first agent', 'Free. One per wallet.'],
+  ['Email address, logins, 2FA codes and memory', 'Included with every agent.'],
+  ['ID on Robinhood Chain', 'Free. Valid pays the network fee and moves the ID to your wallet.'],
+  ['Hourly seal on Robinhood Chain', 'Free. One Valid transaction an hour covers every agent.'],
+  ['More agents', 'Paid once in USDG: 1 agent for 3, 5 for 10, 10 for 15.'],
+  ['Email at your own domain', 'Receiving is free. Replying from it will be 12 USDG a year per domain.'],
+]
+
 export function Hero() {
   const [raw, setRaw] = useState('')
   const [prints, setPrints] = useState(0)
@@ -71,6 +81,13 @@ export default function Home() {
           <div className="intro"><h2>Works with the AI app you already use.</h2><p>Copy one message from your dashboard and paste it into your AI. The AI connects to your agent and keeps the same name, email, logins and memory.</p></div>
           <ul className="works">{WORKS_WITH.map(([name, logo]) => <li key={name}><img src={`/logos/${logo}`} alt="" width="32" height="32" />{name}</li>)}</ul>
           <p className="works-note">The AI app needs to be on your computer. AI chats that only run on a website can’t connect yet.</p>
+        </div>
+      </section>
+      <section className="after">
+        <div className="wrap">
+          <div className="intro"><h2>Free to start.</h2><p>Your first agent costs nothing, and neither does signing in with your wallet. You only pay for more agents.</p></div>
+          <table className="known"><tbody>{FREE_TO_START.map(([a, b]) => <tr key={a}><th scope="row">{a}</th><td>{b}</td></tr>)}</tbody></table>
+          <p className="more"><a href="/docs/#robinhood">How Valid uses Robinhood Chain</a></p>
         </div>
       </section>
     </>
