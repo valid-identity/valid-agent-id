@@ -546,7 +546,7 @@ test("the website account: a wallet signature shows that wallet's agents and cou
 
   // Another wallet sees only its own, and a changed or old token, signature or time counts for nothing.
   assert.deepEqual((await (await view((await (await signIn(privateKeyToAccount(generatePrivateKey()))).json()).token)).json()).agents, []);
-  assert.equal((await view(token.replace(/^0x./, "0x0"))).status, 401);
+  assert.equal((await view(token.replace(/^0x(.)/, (_, c) => `0x${c === "0" ? "1" : "0"}`))).status, 401); // Always a different wallet.
   const [wallet, , mac] = token.split(".");
   assert.equal((await view(`${wallet}.${Date.now() + 9e9}.${mac}`)).status, 401);
   assert.equal((await view(`${wallet}.${Date.now() - 1}.${mac}`)).status, 401);
@@ -863,4 +863,111 @@ test("an owner can say no to the public ID: when making the agent, or later unti
   assert.equal((await choose(quiet, false)).status, 409);
   assert.equal((await choose(later, "x")).status, 400);
   assert.equal((await identity(later)).agentId, null);
+});
+
+test("the seal tree: every leaf proves into the root, and a changed leaf does not", async () => {
+  const { merkle, proves } = await import("../src/seal.mjs");
+  for (let size = 1; size <= 9; size++) {
+    const leaves = Array.from({ length: size }, (_, i) => keccak256(bytes(`leaf ${i}`)));
+    const { root, proofs } = merkle(leaves);
+    for (const leaf of leaves) assert.ok(proves(leaf, proofs.get(leaf), root), `${size} leaves`);
+    assert.ok(!proves(keccak256(bytes("other")), proofs.get(leaves[0]), root));
+  }
+});
+
+// A fake Robinhood Chain for the seal: it reads the signed transactions and keeps their receipts.
+function sealChain(t) {
+  const chain = { nonce: 0, sent: [], receipts: new Map(), hold: false, broke: false };
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const { method, params } = JSON.parse(init.body);
+    const ok = (result) => Response.json({ result });
+    if (method === "eth_getTransactionCount") return ok(`0x${chain.nonce.toString(16)}`);
+    if (method === "eth_estimateGas") return ok("0x6000");
+    if (method === "eth_gasPrice") return ok("0x989680");
+    if (method === "eth_getTransactionReceipt") return ok(chain.hold ? null : chain.receipts.get(params[0]) ?? null);
+    assert.equal(method, "eth_sendRawTransaction");
+    if (chain.broke) return Response.json({ error: { code: -32000, message: "insufficient funds for gas" } });
+    const tx = parseTransaction(params[0]);
+    const from = (await recoverTransactionAddress({ serializedTransaction: params[0] })).toLowerCase();
+    assert.deepEqual([tx.chainId, tx.to.toLowerCase(), tx.value ?? 0n], [4663, from, 0n]); // To itself, moving nothing.
+    chain.nonce += 1;
+    chain.sent.push(tx.data);
+    const hash = keccak256(params[0]);
+    chain.receipts.set(hash, { status: "0x1", logs: [] });
+    return ok(hash);
+  });
+  return chain;
+}
+
+test("one seal a hour for every agent that changed, none in a quiet hour, and each agent can prove its part", async (t) => {
+  const { MARK, proves, sealHour } = await import("../src/seal.mjs");
+  const chain = sealChain(t);
+  const { env, claim } = world({ RPC_URL: "http://chain", SPONSOR_KEY: generatePrivateKey() });
+  const hour = 3_600_000;
+  let now = Math.ceil(Date.now() / hour) * hour + 60_000;
+  const [nova, emma, mason] = await Promise.all(["nova", "emma", "mason"].map((name) => claim(name)));
+  const seal = async (agent) => (await agent.call("GET", "/seal")).json();
+  const head = (text) => keccak256(bytes(text)).slice(2);
+
+  await sealHour(env, now);
+  assert.equal(chain.sent.length, 0); // Nothing happened yet.
+  assert.deepEqual(await seal(nova), { on: true, sealed: null });
+
+  assert.equal((await nova.call("PUT", `/notes/${crypto.randomUUID()}`, "locked")).status, 200);
+  assert.equal((await emma.call("PUT", "/seal", { log: head("emma 1") })).status, 200);
+  assert.equal((await emma.call("PUT", "/seal", { log: "not a hash" })).status, 400);
+  await sealHour(env, now);
+  assert.equal(chain.sent.length, 1);
+  const [data] = chain.sent;
+  assert.equal(data.slice(0, 10), MARK);
+  const mine = (await seal(nova)).sealed;
+  assert.equal(`0x${data.slice(10)}`, mine.root);
+  assert.ok(proves(mine.leaf, mine.proof, mine.root));
+  assert.equal(mine.log, `0x${"0".repeat(64)}`);
+  const hers = (await seal(emma)).sealed;
+  assert.deepEqual([hers.root, hers.log, hers.confirmed], [mine.root, `0x${head("emma 1")}`, false]);
+  assert.ok(proves(hers.leaf, hers.proof, hers.root));
+  assert.equal((await seal(mason)).sealed, null);
+
+  await sealHour(env, now + 1000); // Same hour: never a second one.
+  now += hour;
+  await sealHour(env, now); // Quiet hour: nothing sent, the last one is now confirmed.
+  assert.equal(chain.sent.length, 1);
+  assert.equal((await seal(nova)).sealed.confirmed, true);
+
+  // Only what changed goes into the next one. Saving the same head again is not a change.
+  assert.equal((await emma.call("PUT", "/seal", { log: head("emma 1") })).status, 200);
+  await sealHour(env, now);
+  assert.equal(chain.sent.length, 1);
+  await emma.call("PUT", "/seal", { log: head("emma 2") });
+  now += hour;
+  await sealHour(env, now);
+  assert.equal(chain.sent.length, 2);
+  const next = (await seal(emma)).sealed;
+  assert.deepEqual([next.proof, next.leaf === next.root], [[], true]); // Alone in this hour's tree.
+  assert.equal((await seal(nova)).sealed.root, mine.root); // Nova keeps the older one.
+
+  // The wallet runs dry: the seal waits and goes out with the same root once it can.
+  chain.broke = true;
+  await mason.call("PUT", "/seal", { log: head("mason 1") });
+  now += hour;
+  await sealHour(env, now);
+  assert.equal(chain.sent.length, 2);
+  chain.broke = false;
+  now += hour;
+  await sealHour(env, now);
+  const masons = (await seal(mason)).sealed;
+  assert.equal(chain.sent.length, 3);
+  assert.equal(`0x${chain.sent[2].slice(10)}`, masons.root);
+  assert.equal(masons.hour, Math.floor((now - hour) / hour));
+});
+
+test("without the Valid wallet key nothing is sealed or asked on the chain", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => { throw new Error("nothing may be asked outside"); });
+  const { sealHour } = await import("../src/seal.mjs");
+  const { env, claim } = world({ RPC_URL: "http://chain" });
+  const nova = await claim("nova");
+  await nova.call("PUT", `/notes/${crypto.randomUUID()}`, "locked");
+  await sealHour(env, Date.now());
+  assert.deepEqual(await (await nova.call("GET", "/seal")).json(), { on: false, sealed: null });
 });

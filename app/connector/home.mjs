@@ -3,6 +3,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, deviceKey, hexToBytes, lock, unlock } from "../src/crypto.mjs";
 
@@ -126,6 +127,7 @@ export function createDesk(mailbox) {
   const file = (name) => fileOf(mailbox.address, name);
   const here = () => existsSync(file("agent.json"));
   const change = (next) => { mailbox.settings = { ...mailbox.settings, ...next }; writeSettings(mailbox, mailbox.settings); };
+  const logHead = () => { try { return readFileSync(file("log-head"), "utf8"); } catch { return null; } };
   return {
     // While locked, the role in the open file only decides which tools are listed. None of them works then.
     job: () => mailbox.settings?.job ?? mailbox.job ?? "none",
@@ -142,17 +144,23 @@ export function createDesk(mailbox) {
     // When an AI app last started this agent.
     met: () => { if (here()) write(file("connected"), String(Date.now())); },
     metAt: () => { try { return Number(readFileSync(file("connected"), "utf8")); } catch { return null; } },
-    // Locked, because it says where the agent has accounts and who writes to it.
+    // Locked, because it says where the agent has accounts and who writes to it. Returns the new head of a
+    // chain of keyed hashes over every line, which the hourly seal puts on Robinhood Chain. The server sees
+    // only the head: without the owner's keys it says nothing, and no line can be changed or left out later.
     note(entry) {
-      if (!here()) return; // Removed from this computer, so it leaves nothing new behind.
+      if (!here()) return null; // Removed from this computer, so it leaves nothing new behind.
       const line = bytesToHex(lock(encode(JSON.stringify({ time: Date.now(), ...entry })), mailbox.vaultSecret, "activity"));
       appendFileSync(file("activity"), `${line}\n`, { mode: 0o600 });
+      const head = bytesToHex(hmac(sha256, mailbox.vaultSecret, encode(`valid/log/${logHead() ?? ""}/${line}`)));
+      write(file("log-head"), head);
       // Known limit: two connectors trimming at the same moment can lose a line, use a database if that ever matters
       if (statSync(file("activity")).size > MAX_LOG_BYTES) {
         writeFileSync(file("activity.new"), `${readFileSync(file("activity"), "utf8").trim().split("\n").slice(-KEPT_LINES).join("\n")}\n`, { mode: 0o600 });
         renameSync(file("activity.new"), file("activity"));
       }
+      return head;
     },
+    logHead,
     activity(limit = 200) {
       if (!existsSync(file("activity"))) return [];
       return readFileSync(file("activity"), "utf8").trim().split("\n").slice(-limit).reverse().flatMap((line) => {

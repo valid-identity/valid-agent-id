@@ -471,6 +471,20 @@ try {
   assert.match(await chainId.getByRole("link", { name: "See it on Robinhood Chain" }).getAttribute("href"), /\/token\/0x8004A169FB4a3325136EB29fA0ceB6D2e539a432\/instance\/27001$/);
   await shot("chain-id");
   pass("an agent gets a public ID on Robinhood Chain from the owner's wallet");
+
+  // The hourly seal: off on this test server, then as it looks once Valid has sealed the agent.
+  await chainId.getByText("The hourly seal on Robinhood Chain isn't on yet.").waitFor();
+  const tx = `0x${"ab".repeat(32)}`;
+  const sealedOnce = (route) => route.fulfill({ json: { on: true, sealed: { hour: 1, at: Date.UTC(2026, 11, 18, 15), log: "0x", memory: "0x", leaf: "0x", root: "0x", proof: [], tx, confirmed: true } } });
+  await tab.route(/api\/seal$/, sealedOnce);
+  await tab.reload();
+  await tab.getByRole("button", { name: "Unlock with Test Wallet" }).click();
+  await chainId.locator("summary").click();
+  await chainId.getByText("in one Valid transaction on Robinhood Chain").waitFor();
+  assert.match(await chainId.getByRole("link", { name: "See the transaction" }).getAttribute("href"), new RegExp(`/tx/${tx}$`));
+  await shot("seal");
+  await tab.unroute(/api\/seal$/, sealedOnce);
+  pass("the owner sees when the agent was last sealed on Robinhood Chain, and the transaction");
   for (const who of [`budi-${tag}`, second]) {
     await tab.locator(".agents button", { hasText: new RegExp(who, "i") }).click();
     await tab.getByText("Remove from this computer").click();

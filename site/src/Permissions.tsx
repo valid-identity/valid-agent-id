@@ -57,7 +57,7 @@ export default function Permissions() {
       </section>
       <section className="after">
         <div className="wrap two">
-          <div><h2>Every approval, on the record.</h2><p>Coming soon: each hour, a fingerprint of the approvals you gave goes on Robinhood Chain, so anyone can check that your agent only acted with your yes. What you approved and where stays private. <a href="/security/">What goes on chain</a></p></div>
+          <div><h2>Every action, on the record.</h2><p>Each hour, Valid puts one fingerprint of what your agent did and of the locked memory on Robinhood Chain. After that, no line of the activity list can be changed or left out without it showing, not even by Valid. What the agent did, where, and what a note says stays private. <a href="/security/">What goes on chain</a></p></div>
           <div><h2>Trusted sites, later.</h2><p>On the roadmap: let your agent sign in to sites you pick, or answer senders you pick, without asking each time. New sites, payments and deletes will always ask, and every step will still go on the record.</p></div>
         </div>
       </section>

@@ -21,25 +21,25 @@ const ABI = parseAbi(["function register(string agentURI) returns (uint256)", "f
 export const sponsoring = (env) => KEY.test(env.SPONSOR_KEY ?? "") && /^https?:\/\/[^/]+$/.test(env.SERVER_URL ?? "") && readsChain(env);
 export const profileUri = (env, name) => `${env.SERVER_URL}/agents/${name}.json`;
 
-// Signs one transaction to the registry. The chain is asked for the nonce and the fees, and the gas gets
-// a fifth on top, because a registration costs a little more as the registry grows. The hash is known
-// before it is sent, so it is written down first: an answer lost on the way can't make a second one.
-async function sign(env, account, data) {
+// Signs one transaction, to the registry unless "to" says otherwise. The chain is asked for the nonce and
+// the fees, and the gas gets a fifth on top, because a registration costs a little more as the registry grows.
+// The hash is known before it is sent, so it is written down first: an answer lost on the way can't make a second one.
+export async function sign(env, account, data, to = REGISTRY) {
   const rpc = env.RPC_URL;
   const [nonce, gas, price] = await Promise.all([
     askChain(rpc, "eth_getTransactionCount", [account.address, "pending"]),
-    askChain(rpc, "eth_estimateGas", [{ from: account.address, to: REGISTRY, data }]),
+    askChain(rpc, "eth_estimateGas", [{ from: account.address, to, data }]),
     askChain(rpc, "eth_gasPrice", []),
   ]);
   const raw = await account.signTransaction({
-    chainId: CHAIN_ID, type: "eip1559", to: REGISTRY, data, nonce: Number(BigInt(nonce)),
+    chainId: CHAIN_ID, type: "eip1559", to, data, nonce: Number(BigInt(nonce)),
     gas: (BigInt(gas) * 6n) / 5n, maxFeePerGas: BigInt(price) * 2n, maxPriorityFeePerGas: 0n,
   });
   return { raw, hash: keccak256(raw) };
 }
 // False when the node refused it. When the answer was lost on the way, the transaction may be on its way
 // anyway, so it counts as sent: its receipt, or an hour without one, settles it.
-const broadcast = (env, { raw }) => askChain(env.RPC_URL, "eth_sendRawTransaction", [raw]).then(() => true, (error) => {
+export const broadcast = (env, { raw }) => askChain(env.RPC_URL, "eth_sendRawTransaction", [raw]).then(() => true, (error) => {
   if (error.refused) return false;
   console.error("no answer to a sponsor transaction", error.message);
   return true;

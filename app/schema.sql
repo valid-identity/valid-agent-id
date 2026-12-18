@@ -89,6 +89,21 @@ CREATE TABLE IF NOT EXISTS sponsorships (
   transfer_at INTEGER,
   done_at INTEGER
 );
+-- The hourly seal (src/seal.mjs). seal_inputs holds the newest head of each agent's activity log, a keyed
+-- hash made on the owner's computer, and whether the log or the memory changed since the last seal. seals has
+-- one row per hour that had changes, with the Merkle root sent on Robinhood Chain. seal_leaves says which
+-- agents are in it, with both fingerprints.
+CREATE TABLE IF NOT EXISTS seal_inputs (mailbox TEXT PRIMARY KEY REFERENCES mailboxes(name), log TEXT NOT NULL, changed INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS seals (hour INTEGER PRIMARY KEY, root TEXT NOT NULL, tx TEXT NOT NULL, sent_at INTEGER NOT NULL, mined_at INTEGER);
+CREATE TABLE IF NOT EXISTS seal_leaves (
+  hour INTEGER NOT NULL REFERENCES seals(hour),
+  mailbox TEXT NOT NULL REFERENCES mailboxes(name),
+  log TEXT NOT NULL,
+  memory TEXT NOT NULL,
+  leaf TEXT NOT NULL,
+  PRIMARY KEY (hour, mailbox)
+);
+CREATE INDEX IF NOT EXISTS seal_leaves_by_mailbox ON seal_leaves (mailbox, hour);
 -- When a warning to the owner of Valid last went out, so it goes out once a day at most.
 CREATE TABLE IF NOT EXISTS alerts (kind TEXT PRIMARY KEY, sent_at INTEGER NOT NULL);
 -- One row per reply, to keep the daily limits. Not who it went to.

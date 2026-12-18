@@ -9,6 +9,8 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { hmac } from "@noble/hashes/hmac.js";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { bytesToHex, hexToBytes, keysFromSignature, newRecoveryCode, unlock, unlockMessage } from "../src/crypto.mjs";
 
@@ -95,6 +97,23 @@ test("a changed file gives the agent no new rights and no new server", limit, ()
   assert.equal(read()[1].paused(), true);
   writeFileSync(path("settings"), settings);
   assert.equal(read()[1].paused(), false);
+});
+
+test("the activity log ends in one hash that only the owner can make, and a changed line no longer leads to it", limit, () => {
+  const mailbox = lockedMailbox(address);
+  unlockMailbox(mailbox, signature);
+  const desk = createDesk(mailbox);
+  const first = desk.note({ tool: "read_email", ok: true, about: "one" });
+  const second = desk.note({ tool: "read_email", ok: true, about: "two" });
+  assert.match(second, /^[0-9a-f]{64}$/);
+  assert.notEqual(first, second);
+  assert.equal(desk.logHead(), second);
+  const replay = (lines, key) => lines.reduce((head, line) => bytesToHex(hmac(sha256, key, new TextEncoder().encode(`valid/log/${head}/${line}`))), "");
+  const lines = readFileSync(path("activity"), "utf8").trim().split("\n");
+  assert.equal(replay(lines, mailbox.vaultSecret), second); // The owner can check every line against the sealed head.
+  assert.notEqual(replay([...lines.slice(0, -1), lines.at(-1).replace(/.$/, (c) => (c === "0" ? "1" : "0"))], mailbox.vaultSecret), second);
+  assert.notEqual(replay(lines.slice(1), mailbox.vaultSecret), second); // Leaving a line out breaks it too.
+  assert.notEqual(replay(lines, keysFromSignature(stranger, newRecoveryCode()).vaultSecret), second);
 });
 
 test("Lock takes the keys out of the running program", limit, () => {

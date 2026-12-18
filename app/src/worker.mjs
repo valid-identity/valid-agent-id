@@ -6,6 +6,7 @@ import { allowedName } from "./names.mjs";
 import { checkDomain, CHECKS_PER_DAY, describe, noteArrival, payForYear, removeAddress, replyAddress, setAddress } from "./domains.mjs";
 import { agentIdIn, profileOf, REGISTRY } from "./identity.mjs";
 import { ALLOWANCE, dailyCheck, freshHolding, holdersOn, settle, standing, TIERS } from "./holders.mjs";
+import { memoryChanged, noteLog, sealHour, sealOf } from "./seal.mjs";
 import { profileUri, sponsorIds, sponsoring } from "./sponsor.mjs";
 import { CHAIN_ID, offers, paidFor, readsChain, receiptOf, sells } from "./pay.mjs";
 import { sendFromDomain } from "./provider.mjs";
@@ -230,6 +231,14 @@ async function sendReply(mailbox, id, body, env) {
   return json({ id }, 201);
 }
 
+// The owner's computer reports the newest head of the activity log, and reads where the agent was last sealed.
+async function sealRoute(mailbox, request, body, env) {
+  if (request.method === "GET") return json(await sealOf(env, mailbox));
+  if (request.method !== "PUT") return json({ error: "Not found" }, 404);
+  const { log } = (() => { try { return JSON.parse(new TextDecoder().decode(body)) ?? {}; } catch { return {}; } })();
+  return (await noteLog(env, mailbox, log)) ? json({ ok: true }) : json({ error: "Invalid request" }, 400);
+}
+
 async function listLocked(kind, mailbox, env) {
   const { results } = await env.DB.prepare(`SELECT id, updated_at, sealed FROM ${kind} WHERE mailbox = ? ORDER BY updated_at DESC`).bind(mailbox).all();
   return json({ [kind]: results.map(({ sealed, ...row }) => ({ ...row, sealed: bytesToHex(new Uint8Array(sealed)) })) });
@@ -242,12 +251,16 @@ async function saveLocked(kind, mailbox, id, body, env) {
      SELECT ?1, ?2, ?3, ?4 WHERE (SELECT COUNT(*) FROM ${kind} WHERE mailbox = ?1 AND id <> ?2) < ?5
      ON CONFLICT (mailbox, id) DO UPDATE SET updated_at = excluded.updated_at, sealed = excluded.sealed`,
   ).bind(mailbox, id, Date.now(), body, LOCKED[kind].most).run();
-  return result.meta.changes ? json({ id }) : json({ error: LOCKED[kind].full }, 409);
+  if (!result.meta.changes) return json({ error: LOCKED[kind].full }, 409);
+  if (kind === "notes") await memoryChanged(env, mailbox); // The hourly seal looks for this.
+  return json({ id });
 }
 
 async function deleteLocked(kind, mailbox, id, env) {
   const result = await env.DB.prepare(`DELETE FROM ${kind} WHERE mailbox = ? AND id = ?`).bind(mailbox, id).run();
-  return result.meta.changes ? json({ id }) : json({ error: LOCKED[kind].missing }, 404);
+  if (!result.meta.changes) return json({ error: LOCKED[kind].missing }, 404);
+  if (kind === "notes") await memoryChanged(env, mailbox); // The hourly seal looks for this.
+  return json({ id });
 }
 
 const registered = (name, env) => env.DB.prepare(
@@ -333,6 +346,15 @@ async function ownAddress(mailbox, action, body, request, env) {
   return json(answer.body, answer.status);
 }
 
+// Every hour, in this order: the $VALID balances that agents depend on (holders.mjs), so a stopped agent gets
+// no ID in the same run; the IDs Valid pays for (sponsor.mjs); then the seal of what changed (seal.mjs).
+// One failing part does not hold up the others.
+async function hourly(env, time) {
+  for (const [part, run] of [["holder check", dailyCheck], ["sponsored IDs", sponsorIds], ["seal", sealHour]]) {
+    await run(env, time).catch((error) => console.error(`${part} failed`, error.message));
+  }
+}
+
 export default {
   async fetch(request, env) {
     secretOf(env);
@@ -343,7 +365,7 @@ export default {
     if (url.pathname === "/account" || url.pathname.startsWith("/account/")) return account(request, url, env);
     const open = request.method === "POST" && { "/claim": claim, "/payments": recordPayment }[url.pathname]; // Without an address of one's own.
     const [, kind, id, ...rest] = url.pathname.split("/");
-    const own = (kind === "address" && !rest.length) || (kind === "identity" && id === undefined);
+    const own = (kind === "address" && !rest.length) || (["identity", "seal"].includes(kind) && id === undefined);
     if (!open && !own && (!["messages", "replies", ...Object.keys(LOCKED)].includes(kind) || rest.length || (id !== undefined && !UUID.test(id)))) return json({ error: "Not found" }, 404);
     const length = request.headers.get("content-length");
     if (request.body && length === null) return json({ error: "Length is missing" }, 411);
@@ -358,6 +380,7 @@ export default {
     if (agent.stopped && !(kind === "identity" && request.method === "GET")) return json({ error: STOPPED, stopped: true }, 403);
 
     if (kind === "identity") return identity(mailbox, request, url, body, env);
+    if (kind === "seal") return sealRoute(mailbox, request, body, env);
     if (own) return ownAddress(mailbox, id, body, request, env);
     if (kind === "messages" && request.method === "GET") return id ? readMessage(mailbox, id, env) : listMessages(mailbox, url.searchParams, env);
     if (kind === "messages" && request.method === "DELETE" && id) return deleteMessage(mailbox, id, env);
@@ -370,11 +393,10 @@ export default {
     return json({ error: "Not found" }, 404);
   },
 
-  // Every hour: the $VALID balances that agents depend on (holders.mjs), then the IDs Valid pays for (sponsor.mjs).
-  // Stopping comes first, so a stopped agent does not get an ID in the same run.
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(dailyCheck(env, controller.scheduledTime).catch((error) => console.error("holder check failed", error.message)).then(() => sponsorIds(env, controller.scheduledTime)));
+    ctx.waitUntil(hourly(env, controller.scheduledTime));
   },
+
 
   async email(message, env) {
     if (message.rawSize > MAX_EMAIL_BYTES) return message.setReject("Message is too large");

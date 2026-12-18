@@ -103,6 +103,12 @@ export const identity = {
   choose: async (mailbox, wanted) => (await call(mailbox, "/identity", "PUT", json({ wanted }))).json(),
 };
 
+// The hourly seal on Robinhood Chain: where the agent was last sealed, and the newest head of the activity log.
+export const seal = {
+  read: async (mailbox) => (await call(mailbox, "/seal")).json(),
+  report: async (mailbox, log) => (await call(mailbox, "/seal", "PUT", json({ log }))).json(),
+};
+
 // Whether these keys already open this name on the server.
 export const isMine = (mailbox) => call(mailbox, "/logins").then(() => true, (error) => { if (error.status === 401) return false; throw error; });
 
