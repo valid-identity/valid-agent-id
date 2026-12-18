@@ -67,7 +67,7 @@ Start a new chat and say: "Use Valid. Who are you, and is there any new email?" 
 
 The server can see the agent's name, the wallet address, the last day the agent was used, how many logins and notes there are, and when an email arrived and how big it is. `GET /stats` shows three totals to everyone: wallets, agents, and agents used this week.
 
-If you give an agent an ID on Robinhood Chain, the name, the address and your wallet are public for good. They sit in the ERC-8004 agent registry, and `GET /agents/<name>.json` serves the profile the entry points at.
+After an agent is first used, Valid registers an ID for the agent on Robinhood Chain and moves the ID to your wallet. From then on the name, the address and your wallet are public for good. They sit in the ERC-8004 agent registry, and `GET /agents/<name>.json` serves the profile the entry points at.
 
 The encryption code is in [`app/src/crypto.mjs`](app/src/crypto.mjs) and uses the [noble](https://paulmillr.com/noble/) libraries. It has not been audited by an outside firm.
 
@@ -79,7 +79,7 @@ The encryption code is in [`app/src/crypto.mjs`](app/src/crypto.mjs) and uses th
 | More agents | Packs paid once on Robinhood Chain: 1 agent for 3 USDG, 5 for 10 USDG, 10 for 15 USDG |
 | Receiving email at your own domain | Free |
 | Replying from your own domain | 12 USDG a year (not available yet) |
-| ID on Robinhood Chain | Only the network fee, paid in ETH from your wallet |
+| ID on Robinhood Chain | Free, paid by Valid. Made after the agent is first used, then moved to your wallet |
 
 ## Local development
 

@@ -529,6 +529,7 @@ function desk(state, all) {
         el("p", {}, el("a", { href: `https://robinhoodchain.blockscout.com/token/${known.registry}/instance/${agentId}`, target: "_blank", rel: "noopener noreferrer" }, "See it on Robinhood Chain")));
     }
     if (!known.open) return id.replaceChildren(el("p", {}, "Registering on Robinhood Chain isn't open yet."));
+    if (known.sponsored) return id.replaceChildren(el("p", {}, `Valid gives ${name} a public ID number in the agent registry on Robinhood Chain (ERC-8004), free, after ${name} is first used. The ID then moves to your wallet. The name, the address and your wallet become public for good.`));
     if (sessionStorage.getItem(pending)) return waitForId(known);
     const say = el("p", { role: "status" });
     id.replaceChildren(

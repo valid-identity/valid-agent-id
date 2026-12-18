@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { encodeAbiParameters, toEventSelector } from "viem";
+import { decodeFunctionData, encodeAbiParameters, keccak256, parseAbi, parseTransaction, recoverTransactionAddress, toEventSelector } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { claimMessage, hexToBytes, keysFromSignature, newRecoveryCode, open, signRequest } from "../src/crypto.mjs";
 import { agentIdIn, REGISTRY } from "../src/identity.mjs";
@@ -476,7 +476,7 @@ test("the owner's wallet registers an agent once, and the profile names the numb
   const profile = async (name) => { const r = await request(`/agents/${name}.json`); return { status: r.status, ...(await r.json()) }; };
 
   const before = await ask(nova, "GET");
-  assert.deepEqual(before, { status: 200, uri: "http://x/agents/nova.json", wallet: account.address.toLowerCase(), registry: REGISTRY, chain: 4663, agentId: null, open: true, stopped: false, short: null });
+  assert.deepEqual(before, { status: 200, uri: "http://x/agents/nova.json", wallet: account.address.toLowerCase(), registry: REGISTRY, chain: 4663, agentId: null, sponsored: false, open: true, stopped: false, short: null });
   assert.deepEqual([(await profile("nova")).services[0].endpoint, (await profile("nova")).registrations], ["nova@mail.test", []]);
   assert.equal((await profile("nobody")).status, 404);
 
@@ -675,4 +675,163 @@ test("5M $VALID includes answering from an own domain, without a paid year", asy
   await receive("ali", { To: "admin@protela.com" }, { from: "ana@shop.example", forwardedBy: "srs0=x@protela.com" });
   const [mail] = await ali.inbox();
   assert.equal(await ali.reply(mail, { from: "admin@protela.com" }), 201);
+});
+
+// A fake Robinhood Chain that signs nothing itself: it reads the sponsor's signed transactions and answers like the registry.
+function sponsorChain(t) {
+  const abi = parseAbi(["function register(string agentURI) returns (uint256)", "function transferFrom(address from, address to, uint256 tokenId)"]);
+  const topic = (value) => `0x${BigInt(value).toString(16).padStart(64, "0")}`;
+  const chain = { nonce: 0, receipts: new Map(), hold: false, balance: 10n ** 18n, failTransfer: false, nextId: 30000n, sent: [], owners: new Map() };
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const { method, params } = JSON.parse(init.body);
+    const ok = (result) => Response.json({ result });
+    if (method === "eth_getTransactionCount") return ok(`0x${chain.nonce.toString(16)}`);
+    if (method === "eth_estimateGas") return ok("0x40000");
+    if (method === "eth_gasPrice") return ok("0x989680");
+    if (method === "eth_getBalance") return ok(`0x${chain.balance.toString(16)}`);
+    if (method === "eth_getTransactionReceipt") return ok(chain.hold ? null : chain.receipts.get(params[0]) ?? null);
+    assert.equal(method, "eth_sendRawTransaction");
+    if (chain.broke) return Response.json({ error: { code: -32000, message: "insufficient funds for gas" } });
+    const tx = parseTransaction(params[0]);
+    const from = (await recoverTransactionAddress({ serializedTransaction: params[0] })).toLowerCase();
+    assert.deepEqual([tx.chainId, tx.to.toLowerCase(), tx.nonce], [4663, REGISTRY.toLowerCase(), chain.nonce]);
+    chain.nonce += 1;
+    const { functionName, args } = decodeFunctionData({ abi, data: tx.data });
+    chain.sent.push({ functionName, args: args.map(String), from });
+    let receipt;
+    if (functionName === "register") {
+      const id = chain.nextId++;
+      chain.owners.set(id, from);
+      receipt = { status: "0x1", logs: [{ address: REGISTRY, topics: [toEventSelector("Registered(uint256,string,address)"), topic(id), topic(from)], data: encodeAbiParameters([{ type: "string" }], [args[0]]) }] };
+    } else {
+      const ok = !chain.failTransfer && chain.owners.get(args[2]) === from && args[0].toLowerCase() === from;
+      if (ok) chain.owners.set(args[2], args[1].toLowerCase());
+      receipt = { status: ok ? "0x1" : "0x0", logs: [] };
+    }
+    const hash = keccak256(params[0]);
+    chain.receipts.set(hash, receipt);
+    if (chain.loseAnswer) { chain.loseAnswer = false; throw new Error("connection reset"); }
+    return ok(hash);
+  });
+  return chain;
+}
+
+test("Valid registers the ID of a used agent, moves it to the owner's wallet, and never twice", async (t) => {
+  const { sponsorIds } = await import("../src/sponsor.mjs");
+  const chain = sponsorChain(t);
+  const key = generatePrivateKey();
+  const me = privateKeyToAccount(key).address.toLowerCase();
+  const { env, claim, request, sent, db } = world({ RPC_URL: "http://chain", SPONSOR_KEY: key, SERVER_URL: "https://api.valid.test", ALERT_TO: "owner@valid.example" });
+  const run = (at = Date.now()) => sponsorIds(env, at, async () => {});
+  const owners = [wallet(), wallet(), wallet()];
+  const [nova, emma, mason] = await Promise.all(["nova", "emma", "mason"].map((name, i) => claim(name, { account: owners[i] })));
+  const identity = async (agent) => (await agent.call("GET", "/identity")).json();
+
+  // Not used yet: nothing.
+  await run();
+  assert.equal(chain.sent.length, 0);
+  assert.equal((await identity(nova)).sponsored, true);
+
+  // Used once: registered by Valid, then moved to the owner.
+  for (const agent of [nova, emma]) await agent.call("GET", "/notes");
+  await run();
+  assert.deepEqual(chain.sent.map(({ functionName, from }) => `${functionName} ${from === me}`), ["register true", "register true", "transferFrom true", "transferFrom true"]);
+  assert.deepEqual(chain.sent.slice(0, 2).map(({ args }) => args[0]).sort(), ["https://api.valid.test/agents/emma.json", "https://api.valid.test/agents/nova.json"]);
+  const novaId = (await identity(nova)).agentId;
+  assert.equal(chain.owners.get(BigInt(novaId)), owners[0].address.toLowerCase());
+  assert.equal((await identity(nova)).uri, "https://api.valid.test/agents/nova.json");
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM identities WHERE mailbox = 'mason'").get().n, 0); // Asking would count as using mason.
+  assert.deepEqual((await (await request("/agents/nova.json")).json()).registrations, [{ agentId: Number(novaId), agentRegistry: `eip155:4663:${REGISTRY}` }]);
+  await run();
+  assert.equal(chain.sent.length, 4); // Never a second one.
+
+  // A slow chain: the registration waits, and the next run finishes it instead of registering again.
+  chain.hold = true;
+  const dewi = await claim("dewi");
+  await dewi.call("GET", "/notes");
+  await run();
+  await run();
+  assert.deepEqual(chain.sent.slice(4).map(({ functionName }) => functionName), ["register"]);
+  chain.hold = false;
+  await run();
+  assert.deepEqual([chain.sent.length, (await identity(dewi)).agentId !== null], [6, true]);
+
+  // A move that fails on chain is tried again. The ID itself is not made twice.
+  chain.failTransfer = true;
+  const eka = await claim("eka");
+  await eka.call("GET", "/notes");
+  await run();
+  assert.equal((await identity(eka)).agentId, null);
+  chain.failTransfer = false;
+  await run();
+  assert.deepEqual(chain.sent.slice(6).map(({ functionName }) => functionName), ["register", "transferFrom", "transferFrom"]);
+  assert.notEqual((await identity(eka)).agentId, null);
+
+  // A registration that never reaches a block is given up after an hour, then made again.
+  chain.hold = true;
+  const fajar = await claim("fajar");
+  await fajar.call("GET", "/notes");
+  await run();
+  await run(Date.now() + 2 * 3600_000);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sponsorships WHERE mailbox = 'fajar'").get().n, 0);
+  chain.hold = false;
+  await run(Date.now() + 2 * 3600_000);
+  assert.notEqual((await identity(fajar)).agentId, null);
+
+  // A stopped agent waits. At most 100 a day.
+  const gita = await claim("gita");
+  await gita.call("GET", "/notes");
+  db.prepare("UPDATE mailboxes SET stopped_at = 1 WHERE name = 'gita'").run();
+  const sentBefore = chain.sent.length;
+  await run();
+  assert.equal(chain.sent.length, sentBefore);
+  db.prepare("UPDATE mailboxes SET stopped_at = NULL WHERE name = 'gita'").run();
+  const insert = db.prepare("INSERT INTO sponsorships (mailbox, register_tx, started_at, done_at) VALUES (?, '0x0', ?, ?)");
+  const filler = db.prepare("INSERT INTO mailboxes (name, wallet, box_key, auth_key, created_at) VALUES (?, '0x1', '', '', 0)");
+  for (let i = 0; i < 100; i += 1) { filler.run(`filler${i}`); insert.run(`filler${i}`, Date.now(), Date.now()); }
+  await run();
+  assert.equal(chain.sent.length, sentBefore);
+  await run(Date.now() + 25 * 3600_000);
+  assert.notEqual((await identity(gita)).agentId, null);
+
+  // From here on a day later, past the 100 above.
+  const later = Date.now() + 26 * 3600_000;
+  // The node took a registration but the answer got lost: it still counts, and is not sent twice.
+  chain.loseAnswer = true;
+  const hana = await claim("hana");
+  await hana.call("GET", "/notes");
+  const before = chain.sent.length;
+  await run(later);
+  await run(later);
+  assert.deepEqual(chain.sent.slice(before).map(({ functionName }) => functionName), ["register", "transferFrom"]);
+  assert.notEqual((await identity(hana)).agentId, null);
+
+  // Out of ETH: the node refuses, nothing is written down, and the next run tries again.
+  chain.broke = true;
+  const ina = await claim("ina");
+  await ina.call("GET", "/notes");
+  await run(later);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sponsorships WHERE mailbox = 'ina'").get().n, 0);
+  chain.broke = false;
+  await run(later);
+  assert.notEqual((await identity(ina)).agentId, null);
+
+  // Running low: one email a day to the owner of Valid, and agents keep working.
+  assert.equal(sent.length, 0);
+  chain.balance = 10n ** 12n;
+  await run();
+  await run();
+  assert.deepEqual(sent.map(({ to, subject }) => `${to} ${subject}`), ["owner@valid.example Valid: the ID wallet is running low"]);
+  assert.match(sent[0].text, new RegExp(me, "i"));
+});
+
+test("without a sponsor key or server address, Valid registers nothing and the owner's own way stays", async (t) => {
+  const chain = sponsorChain(t);
+  const { env, claim } = world({ RPC_URL: "http://chain", SPONSOR_KEY: generatePrivateKey() });
+  const nova = await claim("nova");
+  await nova.call("GET", "/notes");
+  const waits = [];
+  await worker.scheduled({ scheduledTime: Date.now() }, env, { waitUntil: (work) => waits.push(work) });
+  await Promise.all(waits);
+  assert.deepEqual([chain.sent.length, (await (await nova.call("GET", "/identity")).json()).sponsored], [0, false]);
 });
