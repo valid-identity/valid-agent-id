@@ -11,7 +11,7 @@ import { connectFor } from "./connect.mjs";
 import { SafeError } from "./browser.mjs";
 import { addLogin, deleteEmails, deleteLogin, deleteNote, downloadAttachment, identity, isMine, listEmails, listLogins, MAX_NOTE, ownAddress, readEmail, recall, remember } from "./client.mjs";
 import { createDesk, forgetMailbox, listAgents, lockedMailbox, lockMailbox, saveMailbox, unfinishedPayment, unlockMailbox } from "./home.mjs";
-import { ABILITIES, cleanJob, ROLES, STEPS } from "./jobs.mjs";
+import { AREAS, cleanJob, LEVELS, ROLES, STEPS, SWITCHES } from "./jobs.mjs";
 
 const MAX_BODY = 64 * 1024;
 const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml", png: "image/png", webp: "image/webp", woff2: "font/woff2" };
@@ -90,7 +90,7 @@ export async function startPage({ mailboxes = allAgents(), onUnlock = () => {} }
   const actions = {
     "GET state": (body, query, agent, session) => {
       const mine = [...mailboxes.values()].filter(({ address }) => sessions.get(session)?.has(address));
-      return { domain: DOMAIN, unlock: unlockMessage(DOMAIN), steps: STEPS, roles: ROLES, abilities: ABILITIES, free: FREE_AGENTS, agents: mine.map(about), locked: mailboxes.size - mine.length };
+      return { domain: DOMAIN, unlock: unlockMessage(DOMAIN), steps: STEPS, roles: ROLES, areas: AREAS, switches: SWITCHES, levels: LEVELS, free: FREE_AGENTS, agents: mine.map(about), locked: mailboxes.size - mine.length };
     },
     "POST unlock": ({ signature }, query, agent, session) => ({ session: signIn(text(signature, "The signature"), session) }),
     "POST lock": () => { sessions.clear(); for (const mailbox of mailboxes.values()) lockMailbox(mailbox); return {}; },

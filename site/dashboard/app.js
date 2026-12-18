@@ -76,30 +76,40 @@ addEventListener("eip6963:announceProvider", ({ detail }) => { wallets.set(detai
 
 const CUSTOM = "Custom role";
 const titleOf = (all, role) => (typeof role === "string" ? all.roles.find(({ id }) => id === role)?.title : role?.title) ?? "Read only";
-const canOf = (all, role) => (typeof role === "string" ? all.roles.find(({ id }) => id === role)?.can : role?.can) ?? [];
+const NONE = { access: {}, delete: false, orders: false };
+const tableOf = (all, role) => (typeof role === "string" ? all.roles.find(({ id }) => id === role) : role) ?? NONE;
+const canChange = (all, role) => { const t = tableOf(all, role); return ["email", "logins", "websites"].some((id) => t.access?.[id] === "write") || Boolean(t.delete); };
+const LEVEL_NAMES = { off: "Off", read: "Read", write: "Read & write" };
 
-// The ready-made roles, and under them a switch for each thing an agent can do. Changing a switch makes it a custom role.
+// The ready-made roles, and under them what each part is allowed: off, read, or read and write. Changing the table makes it a custom role.
 function rolePicker(all, role, onchange) {
   const node = el("div.roles");
   function draw(focus) {
-    const can = canOf(all, role);
     const custom = typeof role !== "string";
+    const have = tableOf(all, role);
+    const level = (id) => have.access?.[id] ?? "off";
     const choose = (next, back) => { role = next; draw(back); onchange(role); };
-    const needs = (id) => all.abilities.find((a) => a.id === id).needs;
-    const set = (id, on) => {
-      const now = on ? [...can, id, needs(id)] : can.filter((c) => c !== id && needs(c) !== id);
-      choose({ title: custom ? role.title : CUSTOM, can: all.abilities.map((a) => a.id).filter((a) => now.includes(a)) }, `can-${id}`);
+    const change = (patch, back) => {
+      const access = Object.fromEntries(all.areas.map(({ id }) => [id, level(id)]));
+      const next = { title: custom ? role.title : CUSTOM, access: { ...access, ...patch.access }, delete: patch.delete ?? Boolean(have.delete), orders: patch.orders ?? Boolean(have.orders) };
+      if (next.access.websites !== "write") next.orders = false;
+      choose(next, back);
     };
     const name = el("input", { id: "role", maxLength: 24, autocomplete: "off", value: custom ? role.title : "", onchange: () => { role = { ...role, title: name.value.trim() || CUSTOM }; onchange(role); } });
     const pick = ({ id, title, about }) => el("label", {},
-      el("input", { type: "radio", name: "role", id: `role-${id}`, checked: custom ? id === "custom" : id === role, onchange: () => choose(id === "custom" ? { title: CUSTOM, can } : id, `role-${id}`) }), el("b", {}, title), el("span", {}, about));
+      el("input", { type: "radio", name: "role", id: `role-${id}`, checked: custom ? id === "custom" : id === role, onchange: () => choose(id === "custom" ? { title: CUSTOM, access: Object.fromEntries(all.areas.map((a) => [a.id, level(a.id)])), delete: Boolean(have.delete), orders: Boolean(have.orders) } : id, `role-${id}`) }), el("b", {}, title), el("span", {}, about));
+    const area = ({ id, title, read, write }) => el("fieldset.area", {}, el("legend", {}, title),
+      el("div.levels", {}, all.levels.map((l) => el("label", {},
+        el("input", { type: "radio", name: `access-${id}`, id: `access-${id}-${l}`, checked: level(id) === l, onchange: () => change({ access: { [id]: l } }, `access-${id}-${l}`) }), LEVEL_NAMES[l]))),
+      el("small", {}, { off: "Not allowed.", read, write: `${read} ${write}` }[level(id)]));
+    const websitesWrite = level("websites") === "write";
+    const flip = ({ id, title, about }) => el("label", {},
+      el("input", { type: "checkbox", id: `switch-${id}`, checked: id === "orders" ? websitesWrite && Boolean(have.orders) : Boolean(have[id]), disabled: id === "orders" && !websitesWrite, onchange: ({ target }) => change({ [id]: target.checked }, `switch-${id}`) }),
+      el("b", {}, title), el("span", {}, about));
     node.replaceChildren(...[
-      el("fieldset.jobs", {}, el("legend", {}, "Role"), all.roles.map(pick), pick({ id: "custom", title: "Custom", about: "You name the role and pick what is allowed." })),
+      el("fieldset.jobs", {}, el("legend", {}, "Role"), all.roles.map(pick), pick({ id: "custom", title: "Custom", about: "You name the role and set what is allowed." })),
       custom && el("label", { htmlFor: "role" }, "Role name"), custom && name,
-      el("fieldset.jobs.can", {}, el("legend", {}, "Access"),
-        el("label", {}, el("input", { type: "checkbox", checked: true, disabled: true }), el("b", {}, "Read email and websites"), el("span", {}, "Always on. You approve every sign-in.")),
-        all.abilities.map(({ id, title, about }) => el("label", {},
-          el("input", { type: "checkbox", id: `can-${id}`, checked: can.includes(id), onchange: ({ target }) => set(id, target.checked) }), el("b", {}, title), el("span", {}, about)))),
+      el("div.access", {}, el("h3", {}, "Access"), all.areas.map(area), el("fieldset.jobs.can", {}, el("legend", {}, "Also"), all.switches.map(flip))),
     ].filter(Boolean));
     if (focus) node.querySelector(`#${focus}`).focus();
   }
@@ -331,7 +341,7 @@ function desk(state, all) {
 
   function drawState() {
     drawCard(canvas, { ...toAgent(name.slice(0, 14)), email: state.address, job: title() }, state.paused ? "#8d9bb5" : led, `${logins} ${logins === 1 ? "login" : "logins"}   owner: you`, state.paused ? "stopped" : agentId ? `ID ${agentId} · Robinhood Chain` : "", state.paused);
-    says.textContent = state.paused ? `${name} is stopped, and can't read email, sign in or send anything.` : canOf(all, state.job).length ? `${name} is working, and asks you before signing in, sending or changing anything.` : `${name} is working, read only, and asks you before signing in.`;
+    says.textContent = state.paused ? `${name} is stopped, and can't read email, sign in or send anything.` : canChange(all, state.job) ? `${name} is working, and asks you before signing in, sending or changing anything.` : `${name} is working, read only, and asks you before signing in.`;
     others.querySelector("[aria-current] span").textContent = state.paused ? "Stopped" : title();
     stop.replaceChildren(...button(state.paused ? `Let ${name} work again` : `Stop ${name}`, async () => { state.paused = (await api("pause", { paused: !state.paused })).paused; drawState(); }));
   }

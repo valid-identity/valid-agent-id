@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio, StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod";
 import { SafeError } from "./browser.mjs";
-import { introduce, jobOf } from "./jobs.mjs";
+import { introduce, jobOf, TOOLS } from "./jobs.mjs";
 import { MAX_REPLY } from "../src/reply.mjs";
 import { addLogin, deleteEmails, deleteLogin, emailOf, listEmails, listLogins, MAX_NOTE, openEmailLink, readAttachment, readEmail, recall, remember, replyToEmail, signIn, signUp } from "./client.mjs";
 
@@ -51,7 +51,8 @@ export function createServer(owner, browser, desk = NO_DESK) {
   const server = new McpServer({ name: "valid", version: "0.1.0" }, { instructions: introduce({ name: owner.name, address: emailOf(owner) }, first) });
   server.server.oninitialized = () => { try { desk.met(); } catch { /* The work matters more than the sign on the page. */ } };
   // Tools outside the job are not offered. The owner can change the job meanwhile, so each call looks again.
-  const tool = (name, config, task, note) => !first.never.includes(name) && server.registerTool(name, config, async (input) => {
+  // A tool that the role table does not know is never offered.
+  const tool = (name, config, task, note) => Object.hasOwn(TOOLS, name) && !first.never.includes(name) && server.registerTool(name, config, async (input) => {
     const log = (ok, about) => { try { desk.note({ tool: name, ok, about: String(about).slice(0, MAX_ABOUT) }); } catch { /* The work matters more than the list. */ } };
     try {
       checkStopped();

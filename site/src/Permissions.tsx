@@ -1,10 +1,10 @@
+import { describe } from './access.ts'
 import jobs from './jobs.json'
 import SignIn from './SignIn.tsx'
 
-const title = (id: string) => jobs.abilities.find((a) => a.id === id)!.title
 const ROLES = [
-  ...Object.values(jobs.roles).map((r) => [r.title, r.about, r.can.length === jobs.abilities.length ? 'Everything, with your approval each time' : r.can.map((id, i) => (i ? title(id).toLowerCase() : title(id))).join(', ') || 'Read only']),
-  ['Custom', 'You name the role.', 'Any mix you like, from read only to placing orders'],
+  ...Object.values(jobs.roles).map((r) => [r.title, r.about, describe(r)]),
+  ['Custom', 'You name the role.', 'You set email, logins, websites and memory to off, read, or read and write, and switch delete and orders on or off.'],
 ]
 
 const ASKS = [

@@ -3,10 +3,12 @@ import { toAgent } from './agent.ts'
 import Card from './Card.tsx'
 import jobs from './jobs.json'
 import { CODE, create } from './sample.ts'
+import type { Custom, Level } from './sample.ts'
 
 const CUSTOM = 'Custom role'
-type Role = { id: string; title: string; can: string[] }
-const READY: Role[] = Object.entries(jobs.roles).map(([id, { title, can }]) => ({ id, title, can }))
+const LEVELS: [Level, string][] = [['off', 'Off'], ['read', 'Read'], ['write', 'Read & write']]
+type Role = Custom & { id: string }
+const READY: Role[] = Object.entries(jobs.roles).map(([id, { title, access, delete: del, orders }]) => ({ id, title, access: access as Record<string, Level>, delete: del, orders }))
 
 // The real setup, played on the page. Nothing here opens a wallet, and only this tab remembers the agent.
 export default function Setup() {
@@ -26,14 +28,14 @@ export default function Setup() {
     })
   }
   const finish = () => {
-    create(agent, role.id === 'custom' ? { title: role.title, can: role.can } : role.id)
+    create(agent, role.id === 'custom' ? { title: role.title, access: role.access, delete: role.delete, orders: role.orders } : role.id)
     location.assign('/dashboard/')
   }
-  const needs = (id: string) => jobs.abilities.find((a) => a.id === id)?.needs
-  const toggle = (id: string, on: boolean) => {
-    const now = on ? [...role.can, id, needs(id)] : role.can.filter((c) => c !== id && needs(c) !== id)
-    setRole({ id: 'custom', title: role.id === 'custom' ? role.title : CUSTOM, can: jobs.abilities.map((a) => a.id).filter((a) => now.includes(a)) })
+  const change = (next: Partial<Custom>) => {
+    const access = next.access ?? role.access
+    setRole({ id: 'custom', title: role.id === 'custom' ? role.title : CUSTOM, access, delete: next.delete ?? role.delete, orders: (next.orders ?? role.orders) && access.websites === 'write' })
   }
+  const setLevel = (area: string, level: Level) => change({ access: { ...role.access, [area]: level } })
 
   const views = [
     <>
@@ -54,13 +56,29 @@ export default function Setup() {
       <p>Pick a role, or set the access yourself. You can change it anytime.</p>
       <fieldset className="pick">
         <legend>Role</legend>
-        {[...READY, { id: 'custom', title: CUSTOM, can: role.can }].map((r) => <label key={r.id}><input type="radio" name="role" checked={role.id === r.id} onChange={() => setRole(r)} /><span>{r.id === 'custom' ? 'Custom' : r.title}</span></label>)}
+        {[...READY, { ...role, id: 'custom', title: role.id === 'custom' ? role.title : CUSTOM }].map((r) => <label key={r.id}><input type="radio" name="role" checked={role.id === r.id} onChange={() => setRole(r)} /><span>{r.id === 'custom' ? 'Custom' : r.title}</span></label>)}
       </fieldset>
       {role.id === 'custom' && <><label htmlFor="role">Role name</label><input id="role" maxLength={24} autoComplete="off" value={role.title} onChange={(e) => setRole({ ...role, title: e.target.value })} /></>}
+      <p className="small">{role.id === 'custom' ? 'Your own mix.' : jobs.roles[role.id as keyof typeof jobs.roles].about} You approve every reply, sign-in and website change.</p>
+      {jobs.areas.map(({ id, title, read, write }) => {
+        const level = role.access[id]
+        return (
+          <fieldset className="grid" key={id}>
+            <legend>{title}</legend>
+            <div className="levels">
+              {LEVELS.map(([value, name]) => <label key={value}><input type="radio" name={`area-${id}`} checked={level === value} onChange={() => setLevel(id, value)} /><span>{name}</span></label>)}
+            </div>
+            <p className="small">{level === 'off' ? 'The agent has no access.' : level === 'read' ? read : `${read} ${write}`}</p>
+          </fieldset>
+        )
+      })}
       <fieldset className="access">
-        <legend>Access</legend>
-        <label><input type="checkbox" checked disabled /><b>Read email and websites</b><span>Always on. You approve every sign-in.</span></label>
-        {jobs.abilities.map(({ id, title, about }) => <label key={id}><input type="checkbox" checked={role.can.includes(id)} onChange={(e) => toggle(id, e.target.checked)} /><b>{title}</b><span>{about}</span></label>)}
+        <legend>Switches</legend>
+        {jobs.switches.map(({ id, title, about }) => {
+          const blocked = id === 'orders' && role.access.websites !== 'write'
+          const on = id === 'delete' ? role.delete : role.orders
+          return <label key={id}><input type="checkbox" checked={on} disabled={blocked} onChange={(e) => change({ [id]: e.target.checked })} /><b>{title}</b><span>{about}</span></label>
+        })}
       </fieldset>
       <button className="btn" onClick={() => { setPrints(prints + 1); go(3) }}>Create {agent.name}</button>
     </>,
