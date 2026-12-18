@@ -46,6 +46,7 @@ aside{padding:26px 28px 32px;overflow:hidden}aside .card{margin:26px 0 22px}
 .says{min-height:3.2em}.stop{margin:16px 0 34px}
 aside h2{font:500 14px var(--mono);margin-bottom:4px}
 .desk main{padding:26px clamp(20px,4vw,60px) 60px;max-width:1080px;width:100%}
+.today{margin:0 0 18px;font-size:1.05rem}
 .tabs{display:flex;gap:26px;border-bottom:1.5px solid var(--ink)}
 .tabs button{min-height:48px;padding:0;border:0;background:none;font:600 1.5rem var(--head);letter-spacing:-.02em;color:var(--soft)}
 .tabs [aria-selected=true]{color:var(--ink);box-shadow:inset 0 -5px 0 var(--blue)}
