@@ -4,7 +4,7 @@
 import { rmSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { createBrowser } from "./browser.mjs";
-import { ownAddress } from "./client.mjs";
+import { ownAddress, seal } from "./client.mjs";
 import { createDesk, isLocked, makeFolder, showPage, socketPath } from "./home.mjs";
 import { allAgents, startPage } from "./page.mjs";
 import { serve } from "./server.mjs";
@@ -59,7 +59,10 @@ export async function startHost({ open = showPage, browserFor = createBrowser } 
     // A slow server must not hold up the AI app.
     if (!isLocked(mailbox)) await Promise.race([findOwnEmail(mailbox), new Promise((late) => setTimeout(late, 3_000))]);
     if (socket.destroyed) return; // The AI app did not wait for the answer.
-    const desk = { ...createDesk(mailbox), askToUnlock };
+    const base = createDesk(mailbox);
+    // Each new line of the activity log goes to the server as one hash, for the hourly seal.
+    const note = (entry) => { const head = base.note(entry); if (head) seal.report(mailbox, head).catch(() => {}); };
+    const desk = { ...base, note, askToUnlock };
     const stop = serve(mailbox, browserFor({ name: mailbox.name[0].toUpperCase() + mailbox.name.slice(1), job: desk.job }), desk, socket, socket, () => working.delete(stop));
     working.add(stop);
     socket.write("{}\n");

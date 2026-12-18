@@ -582,7 +582,16 @@ function desk(state, all) {
       id.replaceChildren(el("p.problem", { role: "alert" }, error.message), el("p", {}, later));
     }
   }
-  const chainId = el("details", {}, el("summary", {}, "ID on Robinhood Chain"), id);
+  // ----- The hourly seal: one Valid transaction a hour holds a fingerprint of every agent that changed.
+  const sealed = el("div.seal");
+  function drawSeal({ on, sealed: last }) {
+    const what = `a fingerprint of what ${name} did and of the locked memory`;
+    if (!last) return sealed.replaceChildren(el("h3", {}, "Hourly seal"), el("p", {}, on ? `Once an hour, Valid puts ${what} on Robinhood Chain. Nothing is sealed yet.` : "The hourly seal on Robinhood Chain isn't on yet."));
+    sealed.replaceChildren(el("h3", {}, "Hourly seal"),
+      el("p", {}, `Last sealed ${new Date(last.at).toLocaleString()}: ${what}, in one Valid transaction on Robinhood Chain. It shows that nothing was changed or left out later, and nothing of what it says.${last.confirmed ? "" : " Waiting for Robinhood Chain to confirm."}`),
+      el("p", {}, el("a", { href: `https://robinhoodchain.blockscout.com/tx/${last.tx}`, target: "_blank", rel: "noopener noreferrer" }, "See the transaction")));
+  }
+  const chainId = el("details", {}, el("summary", {}, "ID on Robinhood Chain"), id, sealed);
 
   const recovery = el("details", { ontoggle: async () => {
     if (!recovery.open || recovery.children.length > 1) return;
@@ -600,6 +609,7 @@ function desk(state, all) {
   drawState(); show(state.connectedAt ? emails : connect);
   api("logins").then((list) => { logins = list.length; drawState(); }, () => {});
   api("identity").then(drawId, (error) => id.replaceChildren(el("p.problem", { role: "alert" }, error.message)));
+  api("seal").then(drawSeal, () => {}); // The page works without it.
 }
 
 async function begin() {

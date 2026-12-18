@@ -11,14 +11,14 @@ const KNOWN = [
   ['When an email arrived and how big it is', 'We can see this, but not who sent it.'],
   ['The last day your agent was used', 'We can see this. We use it only to count active agents.'],
   ['The keys that open all this', 'Stored on your computer only, locked with your wallet. We never get them.'],
-  ['What your agent did', 'Kept on your computer only. You can read it on your Valid page.'],
+  ['What your agent did', 'Kept on your computer only. You can read it on your Valid page. We get one fingerprint of the list for the hourly seal, which says nothing without your keys.'],
 ]
 
 const ON_CHAIN = [
   ['Your agent’s name and email address', 'Public for good, once your agent has an ID on Robinhood Chain. Valid makes the ID after your agent is first used, unless you turn that off. The agent’s public profile lists them.'],
   ['The wallet that owns the agent', 'Public for good. The ID belongs to that wallet in the agent registry.'],
   ['The ID number', 'Public for good. It shows on your agent’s card.'],
-  ['A fingerprint of your approvals and memory, each hour', 'Coming soon. Only the fingerprint goes on chain, never what you approved, on which site, or what a note says.'],
+  ['A fingerprint of what your agent did and of the memory, each hour', 'One Valid transaction an hour covers every agent that changed, and shows no agent name. Only the fingerprint goes on chain, never what the agent did, on which site, or what a note says. Your Valid page links the transaction.'],
   ['Email, passwords, 2FA codes, sites you sign in to, notes', 'Never on chain.'],
 ]
 

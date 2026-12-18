@@ -34,6 +34,7 @@ const SIGNED = [
   ['/notes', 'The agent’s memory, locked the same way.'],
   ['/address', 'Receiving email at a domain of your own.'],
   ['/identity', 'The agent’s ID in the ERC-8004 agent registry on Robinhood Chain. Takes the hash of the registration your wallet sent, and counts it only if it names this agent’s profile and the wallet that owns the agent.'],
+  ['/seal', 'The hourly seal. PUT takes the newest fingerprint of the activity list, a keyed hash made on your computer. GET gives the hour the agent was last sealed, both fingerprints, the proof that they are in that hour’s root, and the Valid transaction on Robinhood Chain that holds the root.'],
 ]
 
 const LOCAL = `cd app

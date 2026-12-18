@@ -9,7 +9,7 @@ import { FREE_AGENTS } from "../src/pay.mjs";
 import { DOMAIN, SERVER } from "../src/place.mjs";
 import { connectFor } from "./connect.mjs";
 import { SafeError } from "./browser.mjs";
-import { addLogin, deleteEmails, deleteLogin, deleteNote, downloadAttachment, identity, isMine, listEmails, listLogins, MAX_NOTE, ownAddress, readEmail, recall, remember } from "./client.mjs";
+import { addLogin, deleteEmails, deleteLogin, deleteNote, downloadAttachment, identity, isMine, listEmails, listLogins, MAX_NOTE, ownAddress, readEmail, recall, remember, seal } from "./client.mjs";
 import { createDesk, forgetMailbox, listAgents, lockedMailbox, lockMailbox, saveMailbox, unfinishedPayment, unlockMailbox } from "./home.mjs";
 import { AREAS, cleanJob, LEVELS, ROLES, STEPS, SWITCHES } from "./jobs.mjs";
 
@@ -133,6 +133,7 @@ export async function startPage({ mailboxes = allAgents(), onUnlock = () => {} }
     "POST address/remove": (body, query, agent) => ownAddress.remove(needed(agent)),
     "POST address/pay": async (body, query, agent) => { const mailbox = needed(agent); await settlePayment(); return ownAddress.pay(mailbox); },
     "GET identity": (body, query, agent) => identity.read(needed(agent)),
+    "GET seal": (body, query, agent) => seal.read(needed(agent)),
     "POST identity/choice": ({ wanted }, query, agent) => identity.choose(needed(agent), wanted === true),
     // "refused" means this transaction can never count. Any other problem passes, so it is asked again later.
     "POST identity": ({ tx }, query, agent) => identity.record(needed(agent), text(tx, "The transaction", 66)).catch((error) => { if (error.status === 400) return { refused: error.message }; throw error; }),
