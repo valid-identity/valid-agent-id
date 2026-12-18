@@ -45,6 +45,7 @@ const answers = {
     return (agent.own = { address, domain, arrived: false, offered: false, records: [] });
   },
   "address/remove": (agent) => { delete agent.own; return {}; },
+  identity: () => ({ agentId: null, open: false }),
   forget: (agent, { address }, query, list) => { if (address !== agent.address) refuse("Type the full address to remove it"); list.splice(list.indexOf(agent), 1); return {}; },
 };
 

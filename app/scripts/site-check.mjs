@@ -52,6 +52,8 @@ try {
     await tab.getByText("Reports are due on Fridays").waitFor();
     for (const name of ["Activity", "Domain"]) await tab.getByRole("tab", { name }).click();
     await tab.getByText("No domain? You don't need one").waitFor();
+    await tab.getByText("ID on Robinhood Chain").click();
+    await tab.getByText("Registering on Robinhood Chain isn't open yet.").waitFor();
     await tab.getByRole("button", { name: "Stop Mason" }).click();
     await tab.getByText("Mason is stopped").waitFor();
     await tab.reload(); // It is still there.

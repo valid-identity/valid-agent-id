@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { chromium } from "playwright-core";
+import { encodeAbiParameters, toEventSelector } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
 const dir = mkdtempSync(join(tmpdir(), "valid-page-"));
@@ -86,6 +87,8 @@ try {
   const errors = [];
   let signed = 0;
   let steady = true;
+  let nextAgentId = 27001;
+  let failRegistration = true;
   const context = await chrome.newContext({ viewport: { width: 1280, height: 860 }, acceptDownloads: true });
   await context.exposeFunction("testSign", (hex) => { signed += 1; return account.signMessage({ message: Buffer.from(hex.slice(2), "hex").toString() + (steady ? "" : signed) }); });
   await context.exposeFunction("testSend", (method, params) => {
@@ -96,7 +99,17 @@ try {
     // Does what the token contract would do with exactly this call.
     const [{ from, to, data }] = params;
     const tx = `0x${Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex")}`;
-    chain.receipts.set(tx, { status: "0x1", logs: [{ address: to, topics: ["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef", `0x${word(from)}`, `0x${data.slice(10, 74)}`], data: `0x${data.slice(74)}` }] });
+    // Or what the agent registry does with register(string): the next number, for the wallet that sent it.
+    const registers = data.startsWith("0xf2c298be");
+    if (registers && failRegistration) {
+      failRegistration = false;
+      chain.receipts.set(tx, { status: "0x0", logs: [] });
+      return { result: tx };
+    }
+    const log = registers
+      ? { address: to, topics: [toEventSelector("Registered(uint256,string,address)"), `0x${word(`0x${(nextAgentId++).toString(16)}`)}`, `0x${word(from)}`], data: `0x${data.slice(10)}` }
+      : { address: to, topics: ["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef", `0x${word(from)}`, `0x${data.slice(10, 74)}`], data: `0x${data.slice(74)}` };
+    chain.receipts.set(tx, { status: "0x1", logs: [log] });
     return { result: tx };
   });
   await context.exposeFunction("testAddress", () => account.address);
@@ -386,6 +399,27 @@ try {
   assert.ok(shown.includes(`It goes out from admin@${domain}`));
   assert.equal((await listEmails(budi, { sent: true })).emails.length, 1);
   pass("an agent gets an address on an own domain, the owner pays for a year, and it answers from there");
+
+  // A public ID in the agent registry on Robinhood Chain, sent from the wallet that owns the agent.
+  const chainId = tab.locator("aside details", { hasText: "ID on Robinhood Chain" });
+  await chainId.locator("summary").click();
+  await chainId.getByText("become public for good").waitFor();
+  const register = chainId.getByRole("button", { name: `Register Budi-${tag} with Test Wallet` });
+  account = privateKeyToAccount(generatePrivateKey());
+  await register.click();
+  await chainId.getByText("Use the wallet that owns").waitFor();
+  account = real;
+  await register.click(); // This one fails on the chain, so it never counts and the owner may try again.
+  await chainId.getByText(`This transaction did not register budi-${tag}`).waitFor();
+  await register.click();
+  await chainId.getByText(`Budi-${tag} has ID 27001 in the agent registry on Robinhood Chain.`).waitFor();
+  const profile = `${process.env.SERVER}/agents/budi-${tag}.json`;
+  const [{ to: registry, data: registered }] = sentByWallet.at(-1)[1];
+  assert.deepEqual([registry, registered], ["0x8004A169FB4a3325136EB29fA0ceB6D2e539a432", `0xf2c298be${encodeAbiParameters([{ type: "string" }], [profile]).slice(2)}`]);
+  assert.deepEqual((await (await fetch(profile)).json()).registrations, [{ agentId: 27001, agentRegistry: "eip155:4663:0x8004A169FB4a3325136EB29fA0ceB6D2e539a432" }]);
+  assert.match(await chainId.getByRole("link", { name: "See it on Robinhood Chain" }).getAttribute("href"), /\/token\/0x8004A169FB4a3325136EB29fA0ceB6D2e539a432\/instance\/27001$/);
+  await shot("chain-id");
+  pass("an agent gets a public ID on Robinhood Chain from the owner's wallet");
   for (const who of [`budi-${tag}`, second]) {
     await tab.locator(".agents button", { hasText: new RegExp(who, "i") }).click();
     await tab.getByText("Remove from this computer").click();
