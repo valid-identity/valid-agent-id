@@ -42,3 +42,22 @@ test('the page is marked so Cloudflare keeps email addresses readable', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
   assert.match(html, /<!--email_off-->\s*<div id="root">[\s\S]*<\/div>\s*<!--\/email_off-->/)
 })
+
+test('the phone signs the same words the computer checks', async () => {
+  const { approvalMessage: site } = await import('../src/approve.ts')
+  const { approvalMessage: app } = await import('../../app/src/approvals.mjs')
+  for (const answer of ['allow', 'deny'] as const) {
+    const input = { name: 'nova', id: 'ab'.repeat(16), answer, hash: 'cd'.repeat(32) }
+    assert.equal(site(input), app(input))
+  }
+})
+
+test('a question locked by the program opens on the phone page', async () => {
+  const { lockFor, hashOf: hashHere } = await import('../../app/connector/phone.mjs')
+  const { openWith, hashOf } = await import('../src/approve.ts')
+  const key = 'ef'.repeat(32)
+  const plain = JSON.stringify({ name: 'nova', title: 'Sign in to github.com?', text: 'Nova wants to sign in', at: 1 })
+  assert.equal(await openWith(key, await lockFor(key, plain)), plain)
+  assert.equal(await hashOf(plain), await hashHere(plain))
+  await assert.rejects(openWith('00'.repeat(32), await lockFor(key, plain)))
+})

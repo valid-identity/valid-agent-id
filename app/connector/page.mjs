@@ -7,9 +7,11 @@ import { fileURLToPath } from "node:url";
 import { boxKeyOf, bytesToHex, claimMessage, hexToBytes, keysFromSignature, keysFromTransferCode, lock, newRecoveryCode, unlock, unlockMessage } from "../src/crypto.mjs";
 import { FREE_AGENTS } from "../src/pay.mjs";
 import { DOMAIN, SERVER } from "../src/place.mjs";
+import QRCode from "qrcode";
 import { connectFor } from "./connect.mjs";
+import { newPhoneKey, pairLink } from "./phone.mjs";
 import { SafeError } from "./browser.mjs";
-import { addLogin, deleteEmails, deleteLogin, deleteNote, downloadAttachment, identity, isMine, listEmails, listLogins, MAX_NOTE, ownAddress, readEmail, recall, relockAll, remember, seal, transfer } from "./client.mjs";
+import { addLogin, courier, deleteEmails, deleteLogin, deleteNote, downloadAttachment, identity, isMine, listEmails, listLogins, MAX_NOTE, ownAddress, readEmail, recall, relockAll, remember, seal, transfer } from "./client.mjs";
 import { createDesk, forgetMailbox, listAgents, lockedMailbox, lockMailbox, saveMailbox, unfinishedPayment, unlockMailbox } from "./home.mjs";
 import { arrivedToday, today } from "./today.mjs";
 import { DAILY } from "./trusted.mjs";
@@ -267,6 +269,28 @@ export async function startPage({ mailboxes = allAgents(), onUnlock = () => {}, 
       } finally { receiving = undefined; }
       await takeOver(mailbox).catch(() => {}); // Goes on at the next unlock if the server can't be reached now.
       return kept;
+    },
+
+    // ----- Answering on the phone
+    "GET phone": async (body, query, agent) => {
+      const mailbox = needed(agent);
+      return { paired: Boolean(createDesk(mailbox).saved("phone")), courier: await courier.read(mailbox).catch(() => ({ on: false, connected: false, unreachable: true })) };
+    },
+    "POST phone/courier": (body, query, agent) => courier.start(needed(agent)),
+    // A new key for the phone, shown once as a QR code. Answers count only when signed by the wallet that owns the agent now.
+    "POST phone/pair": async (body, query, agent) => {
+      const mailbox = needed(agent);
+      const { wallet } = await identity.read(mailbox);
+      const key = newPhoneKey();
+      createDesk(mailbox).save("phone", { key, wallet });
+      const link = pairLink(key, mailbox.name);
+      return { link, qr: await QRCode.toString(link, { type: "svg", margin: 1, errorCorrectionLevel: "M" }) };
+    },
+    "POST phone/remove": async (body, query, agent) => {
+      const mailbox = needed(agent);
+      createDesk(mailbox).save("phone", undefined);
+      await courier.remove(mailbox).catch(() => {});
+      return { paired: false };
     },
 
     "POST forget": ({ address }, query, agent) => {

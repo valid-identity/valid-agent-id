@@ -6,6 +6,7 @@ import { DAILY, describe, entryOf } from "./trusted.mjs";
 import { createVisit } from "./visit.mjs";
 
 const ANSWER_MS = 2 * 60_000;
+const PHONE_MS = 10 * 60_000; // A question that also went to the phone waits as long as the phone may answer.
 const PAGE_MS = 15_000;
 const FIELDS = {
   username: 'input[autocomplete~="username"], input[type="email"], input[name*="user" i], input[name*="email" i], input[name*="login" i]',
@@ -23,6 +24,9 @@ export const owner = (address) => { const { hostname, host } = new URL(address);
 const UNSEEN = /(?:[\p{Cf}\p{Cs}\p{Co}\u115f\u1160\u2800\u3164\uffa0\u{e0100}-\u{e01ef}]|[\ufe00-\ufe0e]|(?!\s)\p{Cc}|(?!\ufe0f)\p{DI}|\ufe0f(?=\ufe0f))+/gu;
 const escape = (text) => String(text).replace(UNSEEN, (found) => ` [invisible characters: ${[...found].length}] `).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const short = (text, length = 150) => (text.length > length ? `${text.slice(0, length)}…` : text);
+// The question as plain text, for the phone. The phone shows text only, never this page.
+const plainOf = (html) => html.replace(/<(?:p|dt|li|label)\b[^>]*>/g, "\n").replace(/<[^>]+>/g, " ").replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+  .replace(/[ \t]+/g, " ").replace(/ *\n[\s]*/g, "\n").trim();
 const place = (address) => `<p class="place">${escape(address)}</p>`;
 const promptPage = (title, body, yes) => `<!doctype html><html lang="en-US"><title>${escape(title)}</title>
 <style>
@@ -46,7 +50,8 @@ const promptPage = (title, body, yes) => `<!doctype html><html lang="en-US"><tit
 // "job" gives the agent's job at that moment. "onPrompt" and "onOpen" let the local tests play the part of the user.
 // "onWaiting" hears +1 when a question window opens and -1 when it is answered or closed.
 // "trust" is the owner's list of steps that need no window: check(step) says yes and counts it, add(step) puts one on it.
-export function createBrowser({ headless = false, name = "Your agent", job: jobId = () => undefined, onPrompt, onOpen, onWaiting, trust } = {}) {
+// "phone" sends a yes-or-no question to the owner's phone too: phone(title, text) gives { answer, stop }.
+export function createBrowser({ headless = false, name = "Your agent", job: jobId = () => undefined, onPrompt, onOpen, onWaiting, trust, phone } = {}) {
   const job = () => jobOf(jobId());
   let starting;
   let visit;
@@ -56,21 +61,26 @@ export function createBrowser({ headless = false, name = "Your agent", job: jobI
   };
 
   // Each prompt gets a separate context, so a website can never reach or answer one.
-  async function ask(title, body, yes) {
+  // "yesOrNo" questions also go to the phone, when the owner paired one. Whichever answers first counts.
+  async function ask(title, body, yes, { yesOrNo = false } = {}) {
     onWaiting?.(1);
     let context;
+    let away;
     try {
       context = await (await start()).newContext();
       const page = await context.newPage();
       return await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => resolve(null), ANSWER_MS);
+        away = yesOrNo && phone ? phone(title, plainOf(body)) : null;
+        const timer = setTimeout(() => resolve(null), away ? PHONE_MS : ANSWER_MS);
         page.on("close", () => resolve(null));
+        away?.answer.then((said) => { if (!said) return; clearTimeout(timer); resolve(said === "allow" ? { phone: true } : null); });
         page.exposeFunction("answer", (value) => { clearTimeout(timer); resolve(value); })
           .then(() => page.setContent(promptPage(title, body, yes)))
           .then(() => onPrompt?.(page))
           .catch(reject);
       });
     } finally {
+      away?.stop();
       onWaiting?.(-1);
       await context?.close().catch(() => {});
     }
@@ -80,7 +90,7 @@ export function createBrowser({ headless = false, name = "Your agent", job: jobI
   async function askOrTrust(wanted, title, body, yes) {
     const entry = trust && wanted && entryOf(wanted.kind, wanted);
     if (entry && trust.check(entry)) return { trusted: true };
-    const answer = await ask(title, entry ? `${body}<label class="trust"><input type="checkbox" name="trust"><span>Don't ask again for ${escape(describe(entry))}. Up to ${DAILY} times a day. You can undo this on your Valid page.</span></label>` : body, yes);
+    const answer = await ask(title, entry ? `${body}<label class="trust"><input type="checkbox" name="trust"><span>Don't ask again for ${escape(describe(entry))}. Up to ${DAILY} times a day. You can undo this on your Valid page.</span></label>` : body, yes, { yesOrNo: true });
     if (entry && answer?.trust) trust.add(entry);
     return answer;
   }
@@ -93,10 +103,10 @@ export function createBrowser({ headless = false, name = "Your agent", job: jobI
     <label>2FA setup key, if the site has one<input name="twoFactorKey" type="password" maxlength="200" autocomplete="off"></label>`, "Save login");
 
   const askToDelete = ({ site, username }) => ask(`Delete your login for ${site}?`, `
-    <p>${escape(name)} wants to delete the saved login <strong>${escape(username)}</strong>. If the password is only saved here, you can lose the account.</p>`, "Delete");
+    <p>${escape(name)} wants to delete the saved login <strong>${escape(username)}</strong>. If the password is only saved here, you can lose the account.</p>`, "Delete", { yesOrNo: true });
 
   const askToDeleteEmails = (emails) => ask(`Delete ${emails.length === 1 ? "this email" : `these ${emails.length} emails`} for good?`, `
-    <p>${escape(name)} wants to delete:</p><dl class="long">${emails.map(({ from, subject, to }) => `<dt>${escape(short(to ? `to ${to}` : from))}</dt><dd>${escape(short(subject || "no subject"))}</dd>`).join("")}</dl>`, "Delete");
+    <p>${escape(name)} wants to delete:</p><dl class="long">${emails.map(({ from, subject, to }) => `<dt>${escape(short(to ? `to ${to}` : from))}</dt><dd>${escape(short(subject || "no subject"))}</dd>`).join("")}</dl>`, "Delete", { yesOrNo: true });
 
   const askToReply = ({ to, subject, text, footer, from, asks }) => askOrTrust({ kind: "sender", address: to }, "Send this reply?", `
     <p>${escape(name)} wrote this reply. It goes out from <strong>${escape(from)}</strong> and can't be taken back.</p>
@@ -120,7 +130,7 @@ export function createBrowser({ headless = false, name = "Your agent", job: jobI
       <p>${escape(name)} signs up${login.username === email ? "" : ` as <strong>${escape(login.username)}</strong>`}, with the email address <strong>${escape(email)}</strong>.</p>
       <p>Later sign-ins happen on this page:</p>${place(login.url)}
       <p>The password is made on this computer and saved with your logins. The AI will not see it.</p>
-      <p>You agree to the site's terms and solve any puzzle yourself, in the window that opens. You see everything ${escape(name)} fills in before it is typed.</p>`, "Allow");
+      <p>You agree to the site's terms and solve any puzzle yourself, in the window that opens. You see everything ${escape(name)} fills in before it is typed.</p>`, "Allow", { yesOrNo: true });
     if (!allowed) throw new SafeError("The user did not allow this");
     return openVisit({ login: { ...login, site }, address, newLogin }, async (page) => {
       await page.goto(address, { waitUntil: "domcontentloaded", timeout: PAGE_MS });
@@ -152,7 +162,7 @@ export function createBrowser({ headless = false, name = "Your agent", job: jobI
 
   const openLink = ({ url, label, from, subject }) => current().openLink(url, () => ask("Open this link from an email?", `
     <p>The email says it is from <strong>${escape(short(from))}</strong>, with the subject <strong>${escape(short(subject))}</strong>. Anyone can write that, so check the address below.</p>
-    <p>${label ? `The link says "${escape(label)}" and goes to:` : "It goes to:"}</p>${place(url)}`, "Open"));
+    <p>${label ? `The link says "${escape(label)}" and goes to:` : "It goes to:"}</p>${place(url)}`, "Open", { yesOrNo: true }));
 
   // Shows what the AI pressed and typed, so the user can judge the step itself.
   // A step can be trusted only on this site, on an account that is not new, and when the site itself asks nothing.

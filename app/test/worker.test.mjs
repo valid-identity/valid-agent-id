@@ -1078,3 +1078,45 @@ test("until the new wallet takes it, the old wallet can take the agent back, als
   assert.equal(response.status, 200);
   assert.deepEqual({ ...db.prepare("SELECT wallet, transfer_to, stopped_at FROM mailboxes").get() }, { wallet: owner.address.toLowerCase(), transfer_to: null, stopped_at: 1 }); // Still stopped: the wallet is as full as before.
 });
+
+test("phone questions: locked on the server, a link by Telegram only when connected, one answer, nothing after ten minutes", async () => {
+  const { claim, request, db } = world({ SITE_ORIGIN: "https://site.test", TELEGRAM_BOT_TOKEN: "t", TELEGRAM_BOT: "validbot", TELEGRAM_SECRET: "s" });
+  const nova = await claim("nova");
+  const sent = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, options) => { sent.push([String(url), JSON.parse(options.body)]); return new Response("{}"); };
+  try {
+    const id = "ab".repeat(16);
+    const json = (r) => r.json();
+    assert.equal((await nova.call("PUT", `/approvals/${id}`, { sealed: "zz" })).status, 400);
+    assert.deepEqual(await json(await nova.call("PUT", `/approvals/${id}`, { sealed: "aabb" })), { id, sent: false }); // Telegram not connected yet.
+    assert.equal(sent.length, 0);
+    const { link } = await json(await nova.call("POST", "/courier/start"));
+    const code = link.split("start=")[1];
+    const hook = (text, secret = "s") => request("/telegram", { method: "POST", body: JSON.stringify({ message: { chat: { id: 42 }, text } }), headers: { "x-telegram-bot-api-secret-token": secret, "content-length": "100" } });
+    assert.equal((await hook(`/start ${code}`, "wrong")).status, 403);
+    await hook(`/start ${code}`);
+    assert.deepEqual(await json(await nova.call("GET", "/courier")), { on: true, connected: true });
+    const other = "cd".repeat(16);
+    await nova.call("PUT", `/approvals/${other}`, { sealed: "ccdd" });
+    const [url, body] = sent.at(-1);
+    assert.match(url, /\/sendMessage$/);
+    assert.equal(body.chat_id, "42");
+    assert.match(body.text, new RegExp(`https://site\\.test/approve/#a=nova&r=${other}`));
+    assert.doesNotMatch(body.text, /ccdd/, "the locked question never goes to Telegram");
+
+    const phone = (method, path, value) => request(path, { method, body: value && JSON.stringify(value), headers: { origin: "https://site.test", ...(value && { "content-length": String(JSON.stringify(value).length) }) } });
+    const seen = await phone("GET", `/approve/nova/${other}`);
+    assert.equal(seen.headers.get("access-control-allow-origin"), "https://site.test");
+    assert.deepEqual((({ sealed, open }) => ({ sealed, open }))(await seen.json()), { sealed: "ccdd", open: true });
+    const signature = `0x${"1".repeat(130)}`;
+    assert.equal((await phone("POST", `/approve/nova/${other}`, { answer: "maybe", signature })).status, 400);
+    assert.equal((await phone("POST", `/approve/nova/${other}`, { answer: "allow", signature })).status, 200);
+    assert.equal((await phone("POST", `/approve/nova/${other}`, { answer: "deny", signature })).status, 409, "the first answer stays");
+    assert.deepEqual(await json(await nova.call("GET", `/approvals/${other}`)), { answer: "allow", signature });
+    assert.deepEqual(await json(await nova.call("GET", `/approvals/${id}`)), {});
+    db.prepare("UPDATE approvals SET created_at = created_at - 11 * 60000 WHERE id = ?").run(id);
+    assert.equal((await phone("POST", `/approve/nova/${id}`, { answer: "allow", signature })).status, 409, "too late");
+    assert.equal((await (await claim("other")).call("GET", `/approvals/${other}`)).status, 404, "another agent can't read it");
+  } finally { globalThis.fetch = real; }
+});

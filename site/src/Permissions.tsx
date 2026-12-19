@@ -45,7 +45,7 @@ export default function Permissions() {
       </section>
       <section className="after">
         <div className="wrap">
-          <div className="intro"><h2>Always asks you first.</h2><p>These open a window on your computer and wait for your answer, whatever the role. Sign-ins, replies and steps on a site can skip the window once you put them on your trusted list.</p></div>
+          <div className="intro"><h2>Always asks you first.</h2><p>These open a window on your computer and wait for your answer, whatever the role. You can also answer them on your phone, signed with your wallet. Sign-ins, replies and steps on a site can skip the window once you put them on your trusted list.</p></div>
           <table className="known"><tbody>{ASKS.map(([a, b]) => <tr key={a}><th scope="row">{a}</th><td>{b}</td></tr>)}</tbody></table>
         </div>
       </section>

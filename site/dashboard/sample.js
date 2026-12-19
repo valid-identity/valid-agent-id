@@ -54,7 +54,9 @@ const answers = {
   },
   "address/remove": (agent) => { delete agent.own; return {}; },
   identity: () => ({ agentId: null, open: false }),
-  "transfer/start": () => refuse("This is a sample. Handing an agent over works in the Valid program on your computer"),
+  phone: () => ({ paired: false, courier: { on: false, connected: false } }),
+  "phone/pair": () => refuse("This is a sample. Pairing a phone works in the Valid program on your computer"),
+    "transfer/start": () => refuse("This is a sample. Handing an agent over works in the Valid program on your computer"),
   seal: () => ({ on: false, sealed: null }),
   forget: (agent, { address }, query, list) => { if (address !== agent.address) refuse("Type the full address to remove it"); list.splice(list.indexOf(agent), 1); return {}; },
 };

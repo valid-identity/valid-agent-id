@@ -250,6 +250,19 @@ try {
   await tab.getByText("Nothing here yet").waitFor();
   pass("the owner adds a trusted site and sender, a wrong one is refused, and both can be removed");
 
+  await tab.getByText("Answer on your phone").click();
+  await tab.getByText("bot that brings the links isn't set up").waitFor(); // No bot on the local server.
+  await tab.getByRole("button", { name: "Show the QR code" }).click();
+  await tab.getByRole("img", { name: "QR code that pairs your phone" }).locator("svg").waitFor();
+  await shot("phone-qr");
+  assert.ok(!(await tab.content()).match(/#k=[0-9a-f]{64}/), "the key is only in the QR code, not as text");
+  await tab.getByRole("button", { name: "Done" }).click();
+  await tab.getByText("This computer has a paired phone").waitFor();
+  await tab.getByRole("button", { name: "Unpair the phone" }).click();
+  await tab.getByRole("button", { name: "Show the QR code" }).waitFor();
+  await tab.getByText("Answer on your phone").click();
+  pass("the owner pairs a phone with a QR code that is not shown as text, and unpairs it");
+
   await tab.getByRole("tab", { name: "Connect" }).click();
   await tab.getByText("Not connected yet").waitFor();
   const message = await tab.locator(".paste").first().innerText();

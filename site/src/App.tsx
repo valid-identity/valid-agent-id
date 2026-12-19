@@ -1,5 +1,6 @@
 import { useEffect, useState, type ComponentType } from 'react'
 import Account from './Account.tsx'
+import Approve from './Approve.tsx'
 import { toAgent } from './agent.ts'
 import { ASKED } from './asked.ts'
 import { Brand, Social } from './Brand.tsx'
@@ -21,6 +22,7 @@ const VIEWS: Record<string, [title: string, lead: string, body: ComponentType]> 
   '/tools/': ['19 tools. None of them reveal a password.', 'Valid plugs into your AI app as an MCP server, the standard way to give an AI new abilities. Your agent’s role decides which of these are switched on.', Tools],
   '/docs/': ['Docs', 'Connect an AI app, pick a role, and see what the program sends to the server.', Docs],
   '/account/': ['Your account', 'The agents your wallet owns. Names, addresses and counts only: what is inside opens on your own computer.', Account],
+  '/approve/': ['Answer your agent.', 'Questions from your agent open here, in your wallet app’s browser. Your wallet signs the answer, and your computer checks it.', Approve],
   '/faq/': ['Questions and answers', 'Still wondering about something? Start here.', Faq],
 }
 
@@ -56,7 +58,7 @@ export default function App({ path }: { path: string }) {
       <footer>
         <div className="wrap">
           <div><Brand /><p>An ID for AI agents: a name, an email address, saved logins, 2FA codes and memory. The ID belongs to your wallet, and you approve what your agent does.</p><Social /></div>
-          <nav aria-label="Footer">{PAGES.filter((p) => p.path !== '/account/').map((p) => <a key={p.path} href={p.path}>{p.nav || (p.path === '/' ? 'Home' : 'Sign in')}</a>)}</nav>
+          <nav aria-label="Footer">{PAGES.filter((p) => !['/account/', '/approve/'].includes(p.path)).map((p) => <a key={p.path} href={p.path}>{p.nav || (p.path === '/' ? 'Home' : 'Sign in')}</a>)}</nav>
           <small>© 2026 Valid. Released under the MIT License.</small>
         </div>
       </footer>

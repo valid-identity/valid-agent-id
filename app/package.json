@@ -32,6 +32,7 @@
     "minisearch": "7.2.0",
     "playwright-core": "1.66.0",
     "postal-mime": "4.2.1",
+    "qrcode": "1.5.4",
     "tldts": "7.6.9",
     "unpdf": "3.1.0",
     "viem": "2.58.13",

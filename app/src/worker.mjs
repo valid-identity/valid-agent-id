@@ -7,6 +7,7 @@ import { checkDomain, CHECKS_PER_DAY, describe, noteArrival, payForYear, removeA
 import { agentIdIn, holderOf, profileOf, REGISTRY } from "./identity.mjs";
 import { ALLOWANCE, dailyCheck, freshHolding, holdersOn, settle, standing, TIERS } from "./holders.mjs";
 import { memoryChanged, noteLog, sealHour, sealOf } from "./seal.mjs";
+import { answerApproval, cleanApprovals, courierOf, getApproval, publicApproval, putApproval, removeCourier, startCourier, telegramUpdate } from "./approvals.mjs";
 import { profileUri, sponsorIds, sponsoring } from "./sponsor.mjs";
 import { CHAIN_ID, offers, paidFor, readsChain, receiptOf, sells } from "./pay.mjs";
 import { sendFromDomain } from "./provider.mjs";
@@ -417,8 +418,24 @@ async function ownAddress(mailbox, action, body, request, env) {
 // Every hour, in this order: the $VALID balances that agents depend on (holders.mjs), so a stopped agent gets
 // no ID in the same run; the IDs Valid pays for (sponsor.mjs); then the seal of what changed (seal.mjs).
 // One failing part does not hold up the others.
+// The phone page reads a locked question and sends the signed answer, from the website.
+async function phonePage(request, url, env) {
+  const origin = request.headers.get("origin");
+  const allowed = (env.SITE_ORIGIN ?? "").split(",").includes(origin);
+  const cors = allowed ? { "access-control-allow-origin": origin, "access-control-allow-headers": "content-type", "access-control-allow-methods": "GET, POST", vary: "origin" } : {};
+  const answer = ([status, body]) => Response.json(body, { status, headers: { "cache-control": "no-store", ...cors } });
+  if (request.method === "OPTIONS") return new Response(null, { status: allowed ? 204 : 403, headers: cors });
+  const [, , name, id, ...rest] = url.pathname.split("/");
+  if (rest.length || !/^[a-z0-9-]{3,30}$/.test(name ?? "")) return answer([404, { error: "Not found" }]);
+  if (request.method === "GET") return answer(await publicApproval(env, name, id));
+  if (request.method !== "POST") return answer([404, { error: "Not found" }]);
+  if (Number(request.headers.get("content-length")) > 2_000) return answer([413, { error: "Request is too large" }]);
+  if (!(await takeTurn(request, env, "answer", 300))) return answer([429, { error: "Too many answers from this connection today" }]);
+  return answer(await answerApproval(env, name, id, await request.json().catch(() => null)));
+}
+
 async function hourly(env, time) {
-  for (const [part, run] of [["holder check", dailyCheck], ["sponsored IDs", sponsorIds], ["seal", sealHour]]) {
+  for (const [part, run] of [["holder check", dailyCheck], ["sponsored IDs", sponsorIds], ["seal", sealHour], ["old phone questions", cleanApprovals]]) {
     await run(env, time).catch((error) => console.error(`${part} failed`, error.message));
   }
 }
@@ -431,9 +448,12 @@ export default {
     const profile = request.method === "GET" && /^\/agents\/([a-z0-9-]{3,30})\.json$/.exec(url.pathname);
     if (profile) return agentProfile(profile[1], env);
     if (url.pathname === "/account" || url.pathname.startsWith("/account/")) return account(request, url, env);
+    if (url.pathname.startsWith("/approve/")) return phonePage(request, url, env);
+    if (url.pathname === "/telegram" && request.method === "POST") { const [status, body] = await telegramUpdate(env, request); return json(body, status); }
     const open = request.method === "POST" && { "/claim": claim, "/payments": recordPayment }[url.pathname]; // Without an address of one's own.
     const [, kind, id, ...rest] = url.pathname.split("/");
-    const own = (kind === "address" && !rest.length) || (["identity", "seal"].includes(kind) && id === undefined) || (kind === "transfer" && [undefined, "start", "ready", "accept"].includes(id) && !rest.length);
+    const own = (kind === "address" && !rest.length) || (["identity", "seal"].includes(kind) && id === undefined) || (kind === "transfer" && [undefined, "start", "ready", "accept"].includes(id) && !rest.length)
+      || (kind === "approvals" && /^[0-9a-f]{32}$/.test(id ?? "") && !rest.length) || (kind === "courier" && [undefined, "start"].includes(id) && !rest.length);
     if (!open && !own && (!["messages", "replies", ...Object.keys(LOCKED)].includes(kind) || rest.length || (id !== undefined && !UUID.test(id)))) return json({ error: "Not found" }, 404);
     const length = request.headers.get("content-length");
     if (request.body && length === null) return json({ error: "Length is missing" }, 411);
@@ -454,6 +474,8 @@ export default {
     if (kind === "identity") return identity(mailbox, request, url, body, env);
     if (kind === "seal") return sealRoute(mailbox, request, body, env);
     if (kind === "transfer") return transfer(mailbox, id, request, body, env);
+    if (kind === "approvals") { const [status, value] = await (request.method === "PUT" ? putApproval(env, mailbox, id, body) : request.method === "GET" ? getApproval(env, mailbox, id) : [404, { error: "Not found" }]); return json(value, status); }
+    if (kind === "courier") { const [status, value] = await (request.method === "POST" && id === "start" ? startCourier(env, mailbox) : request.method === "GET" && !id ? courierOf(env, mailbox) : request.method === "DELETE" && !id ? removeCourier(env, mailbox) : [404, { error: "Not found" }]); return json(value, status); }
     if (own) return ownAddress(mailbox, id, body, request, env);
     if (kind === "messages" && request.method === "GET") return id ? readMessage(mailbox, id, env) : listMessages(mailbox, url.searchParams, env);
     if (kind === "messages" && request.method === "DELETE" && id) return deleteMessage(mailbox, id, env);
