@@ -37,7 +37,7 @@ const answers = {
   "notes/add": (agent, { text }) => { agent.notes.unshift({ id: crypto.randomUUID(), text: text.trim() || refuse("The note is empty"), savedBy: "owner", savedAt: new Date().toISOString() }); return {}; },
   "notes/delete": (agent, { id }) => { agent.notes = agent.notes.filter((n) => n.id !== id); return {}; },
   activity: () => [],
-  today: () => ({ read: 3, replied: 1, sites: 2, accounts: 0, notes: 2, blocked: 1 }), // A sample day.
+  today: () => ({ arrived: 5, read: 3, replied: 1, sites: 2, accounts: 0, notes: 2, blocked: 1, waiting: 0 }), // A sample day.
   job: (agent, { job }) => { agent.job = cleanJob(job) ?? refuse("Give the role a name of up to 24 letters and numbers"); return { job: agent.job }; },
   pause: (agent, { paused }) => { agent.paused = paused; return { paused }; },
   address: (agent) => agent.own ?? { address: null, offered: false },

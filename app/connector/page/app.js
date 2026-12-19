@@ -326,14 +326,15 @@ const TRIED = {
   delete_login: "delete a login", fill_password: "fill in a password", open_email_link: "open a link from an email", read_page: "read a page", click: "press something", fill: "fill in a form", go_back: "go back", close_site: "close the site", recall: "look in memory", remember: "save a note to memory",
 };
 
-// The "Today" line: what the agent did since midnight, from the log on this computer.
+// The "Today" line: what the agent did since midnight, from the log on this computer, and the questions open now.
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-function todayText({ read, replied, sites, accounts, notes, blocked }) {
+function todayText({ arrived, read, replied, sites, accounts, notes, blocked, waiting }) {
   const parts = [
-    read && `${plural(read, "email")} read`, replied && `${plural(replied, "reply", "replies")} sent`, sites && `signed in to ${plural(sites, "site")}`,
+    arrived && (arrived >= 200 ? "200+ emails in" : `${plural(arrived, "email")} in`), read && `${plural(read, "email")} read`, replied && `${plural(replied, "reply", "replies")} sent`, sites && `signed in to ${plural(sites, "site")}`,
     accounts && plural(accounts, "new account"), notes && `${plural(notes, "note")} saved`, blocked && `${plural(blocked, "step")} stopped`,
   ].filter(Boolean);
-  return parts.length ? `Today: ${parts.join(", ")}.` : "Today: nothing yet.";
+  const day = parts.length ? `Today: ${parts.join(", ")}.` : "Today: nothing yet.";
+  return waiting ? `${day} ${plural(waiting, "question")} waiting for you in a Valid window.` : day;
 }
 
 function desk(state, all) {

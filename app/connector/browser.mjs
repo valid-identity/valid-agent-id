@@ -42,7 +42,8 @@ const promptPage = (title, body, yes) => `<!doctype html><html lang="en-US"><tit
 // Opens its own Chrome window. The AI can only reach the signed-in page, and only through the
 // visit. It cannot see or press anything in the question windows.
 // "job" gives the agent's job at that moment. "onPrompt" and "onOpen" let the local tests play the part of the user.
-export function createBrowser({ headless = false, name = "Your agent", job: jobId = () => undefined, onPrompt, onOpen } = {}) {
+// "onWaiting" hears +1 when a question window opens and -1 when it is answered or closed.
+export function createBrowser({ headless = false, name = "Your agent", job: jobId = () => undefined, onPrompt, onOpen, onWaiting } = {}) {
   const job = () => jobOf(jobId());
   let starting;
   let visit;
@@ -53,8 +54,10 @@ export function createBrowser({ headless = false, name = "Your agent", job: jobI
 
   // Each prompt gets a separate context, so a website can never reach or answer one.
   async function ask(title, body, yes) {
-    const context = await (await start()).newContext();
+    onWaiting?.(1);
+    let context;
     try {
+      context = await (await start()).newContext();
       const page = await context.newPage();
       return await new Promise((resolve, reject) => {
         const timer = setTimeout(() => resolve(null), ANSWER_MS);
@@ -65,7 +68,8 @@ export function createBrowser({ headless = false, name = "Your agent", job: jobI
           .catch(reject);
       });
     } finally {
-      await context.close().catch(() => {});
+      onWaiting?.(-1);
+      await context?.close().catch(() => {});
     }
   }
 

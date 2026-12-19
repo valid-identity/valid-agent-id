@@ -47,6 +47,8 @@ export async function startHost({ open = showPage, browserFor = createBrowser } 
   makeFolder();
   const mailboxes = allAgents();
   const working = new Set();
+  const waiting = new Map(); // How many question windows each agent has open right now.
+  const onWaiting = (address) => (change) => waiting.set(address, (waiting.get(address) ?? 0) + change);
   let page;
   let askedAt = 0;
   const askToUnlock = () => { if (Date.now() - askedAt > ASK_AGAIN_MS) { askedAt = Date.now(); open(page.url); } };
@@ -63,7 +65,7 @@ export async function startHost({ open = showPage, browserFor = createBrowser } 
     // Each new line of the activity log goes to the server as one hash, for the hourly seal.
     const note = (entry) => { const head = base.note(entry); if (head) seal.report(mailbox, head).catch(() => {}); };
     const desk = { ...base, note, askToUnlock };
-    const stop = serve(mailbox, browserFor({ name: mailbox.name[0].toUpperCase() + mailbox.name.slice(1), job: desk.job }), desk, socket, socket, () => working.delete(stop));
+    const stop = serve(mailbox, browserFor({ name: mailbox.name[0].toUpperCase() + mailbox.name.slice(1), job: desk.job, onWaiting: onWaiting(mailbox.address) }), desk, socket, socket, () => working.delete(stop));
     working.add(stop);
     socket.write("{}\n");
   }
@@ -73,7 +75,7 @@ export async function startHost({ open = showPage, browserFor = createBrowser } 
     welcome(socket).catch(() => socket.destroy());
   });
   await listen(server, socketPath());
-  page = await startPage({ mailboxes, onUnlock: findOwnEmail });
+  page = await startPage({ mailboxes, onUnlock: findOwnEmail, waitingFor: (mailbox) => waiting.get(mailbox.address) ?? 0 });
   return { page, close: async () => { page.close(); server.close(); await Promise.all([...working].map((stop) => stop())); } };
 }
 
