@@ -11,6 +11,7 @@ import { findLinks } from "../connector/links.mjs";
 import { newPassword } from "../connector/password.mjs";
 import { totp } from "../connector/totp.mjs";
 import { startSites } from "../scripts/fake-sites.mjs";
+import { added, match, used } from "../connector/trusted.mjs";
 
 const account = { username: "nova", password: "hunter2-long", twoFactorKey: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ" };
 let sites, browser, login;
@@ -490,4 +491,49 @@ test("when a site asks for a code, an agent that only reads leaves it to the use
     assert.match((await asking.readPage()).page, /Balance: 61\.75/);
     assert.deepEqual(sites.seen.writes, []);
   } finally { await asking.close(); }
+});
+
+test("a trusted sign-in and step go ahead without a window, up to the daily limit; deleting always asks", async () => {
+  let list = [];
+  let use = {};
+  const logged = [];
+  const trust = {
+    check(wanted) { const entry = match(list, use, wanted); if (entry) { use = used(use, entry); logged.push(entry); } return Boolean(entry); },
+    add(entry) { list = added(list, entry); },
+  };
+  const shown = [];
+  const trusting = createBrowser({ headless: true, trust, onPrompt: async (page) => {
+    const text = await page.locator("body").innerText();
+    shown.push(text);
+    if (await page.locator("input[name=trust]").count()) await page.check("input[name=trust]");
+    await page.click("button[type=submit]");
+  } });
+  try {
+    await trusting.signIn(login);
+    assert.match(shown[0], new RegExp(`Don't ask again for signing in to ${login.site}`));
+    assert.deepEqual(list.map(({ kind }) => kind), ["site"]);
+    await trusting.signIn(login); // On the list now: no window.
+    assert.equal(shown.length, 1);
+    sites.seen.writes.length = 0;
+    const press = async (name) => {
+      const line = (await trusting.readPage()).page.split("\n").find((l) => l.includes(`"${name}"`) && /\[ref=/.test(l));
+      return trusting.click(line.match(/\[ref=(\w+)\]/)[1]);
+    };
+    await press("Next");
+    assert.equal(shown.length, 2);
+    assert.match(shown[1], /Don't ask again for "Next" on/);
+    await trusting.signIn(login); // Back to the start, still without a window.
+    await press("Next");
+    assert.equal(shown.length, 2, "the trusted step needs no window");
+    assert.equal(sites.seen.writes.length, 2);
+    assert.equal(sites.seen.writes[0], sites.seen.writes[1]);
+    await press("Delete account");
+    assert.equal(shown.length, 3);
+    assert.doesNotMatch(shown[2], /Don't ask again/, "deleting can never be trusted");
+    assert.deepEqual(logged.map(({ kind }) => kind), ["site", "site", "step"]); // Each one is logged.
+    // Used up for today: the window comes back.
+    use = { ...use, used: Object.fromEntries(Object.keys(use.used).map((key) => [key, 20])) };
+    await trusting.signIn(login);
+    assert.equal(shown.length, 4);
+  } finally { await trusting.close(); }
 });

@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import { getDomain } from "tldts";
 import { jobOf } from "./jobs.mjs";
 import { totp } from "./totp.mjs";
+import { DAILY, describe, entryOf } from "./trusted.mjs";
 import { createVisit } from "./visit.mjs";
 
 const ANSWER_MS = 2 * 60_000;
@@ -30,6 +31,7 @@ const promptPage = (title, body, yes) => `<!doctype html><html lang="en-US"><tit
   input { display: block; box-sizing: border-box; width: 100%; margin-top: .25rem; padding: .625rem; font: inherit; border: 1px solid #767670; border-radius: 6px }
   button { font: inherit; padding: .625rem 1.25rem; margin: 1rem .5rem 0 0; border: 1px solid #1c1c1a; border-radius: 6px; background: #fff; color: #1c1c1a }
   button[type=submit] { background: #1c1c1a; color: #fff } :focus-visible { outline: 3px solid #2f6fde; outline-offset: 2px }
+  .trust { display: flex; gap: .625rem; align-items: flex-start; padding-top: 1rem; border-top: 1px solid #d8d8d2 } .trust input { width: auto; margin: .3rem 0 0; flex: none }
   dt { color: #5c5c57 } dd { margin: 0 0 .75rem; white-space: pre-wrap; overflow-wrap: anywhere } .long { overflow-wrap: anywhere } .place { font-weight: 600; overflow-wrap: anywhere }
 </style>
 <h1>${escape(title)}</h1><form>${body}<button type="submit">${escape(yes)}</button><button type="button" id="no">Cancel</button></form>
@@ -43,7 +45,8 @@ const promptPage = (title, body, yes) => `<!doctype html><html lang="en-US"><tit
 // visit. It cannot see or press anything in the question windows.
 // "job" gives the agent's job at that moment. "onPrompt" and "onOpen" let the local tests play the part of the user.
 // "onWaiting" hears +1 when a question window opens and -1 when it is answered or closed.
-export function createBrowser({ headless = false, name = "Your agent", job: jobId = () => undefined, onPrompt, onOpen, onWaiting } = {}) {
+// "trust" is the owner's list of steps that need no window: check(step) says yes and counts it, add(step) puts one on it.
+export function createBrowser({ headless = false, name = "Your agent", job: jobId = () => undefined, onPrompt, onOpen, onWaiting, trust } = {}) {
   const job = () => jobOf(jobId());
   let starting;
   let visit;
@@ -73,6 +76,15 @@ export function createBrowser({ headless = false, name = "Your agent", job: jobI
     }
   }
 
+  // A step that may be trusted: on the list it goes ahead at once, otherwise the window offers to add it.
+  async function askOrTrust(wanted, title, body, yes) {
+    const entry = trust && wanted && entryOf(wanted.kind, wanted);
+    if (entry && trust.check(entry)) return { trusted: true };
+    const answer = await ask(title, entry ? `${body}<label class="trust"><input type="checkbox" name="trust"><span>Don't ask again for ${escape(describe(entry))}. Up to ${DAILY} times a day. You can undo this on your Valid page.</span></label>` : body, yes);
+    if (entry && answer?.trust) trust.add(entry);
+    return answer;
+  }
+
   const askForLogin = ({ site, url, username = "" }) => ask(`Save your login for ${site}`, `
     <p>${escape(name)} will use it on this page:</p>${place(url)}
     <p>Type it here, not in the chat. The AI will not see the password or the 2FA key.</p>
@@ -86,14 +98,14 @@ export function createBrowser({ headless = false, name = "Your agent", job: jobI
   const askToDeleteEmails = (emails) => ask(`Delete ${emails.length === 1 ? "this email" : `these ${emails.length} emails`} for good?`, `
     <p>${escape(name)} wants to delete:</p><dl class="long">${emails.map(({ from, subject, to }) => `<dt>${escape(short(to ? `to ${to}` : from))}</dt><dd>${escape(short(subject || "no subject"))}</dd>`).join("")}</dl>`, "Delete");
 
-  const askToReply = ({ to, subject, text, footer, from, asks }) => ask("Send this reply?", `
+  const askToReply = ({ to, subject, text, footer, from, asks }) => askOrTrust({ kind: "sender", address: to }, "Send this reply?", `
     <p>${escape(name)} wrote this reply. It goes out from <strong>${escape(from)}</strong> and can't be taken back.</p>
     <dl><dt>To</dt><dd>${escape(to)}</dd><dt>Subject</dt><dd>${escape(subject)}</dd><dt>Text</dt><dd class="long">${escape(`${text}\n\n${footer}`)}</dd></dl>
     ${!asks || asks.toLowerCase() === to.toLowerCase() ? "" : `<p>The email asks for answers at <strong>${escape(short(asks))}</strong>. Valid only answers the address it came from, so write there yourself if you need to.</p>`}`, "Send");
 
   // "movedFrom" is the saved sign-in page, when the AI says it is now at another address.
   async function signIn(login, movedFrom) {
-    const allowed = await ask(`Sign in to ${login.site}?`, `<p>${escape(name)} wants to sign in as <strong>${escape(login.username)}</strong> on this page:</p>${place(login.url)}
+    const allowed = await askOrTrust(movedFrom ? null : { kind: "site", site: login.site }, `Sign in to ${login.site}?`, `<p>${escape(name)} wants to sign in as <strong>${escape(login.username)}</strong> on this page:</p>${place(login.url)}
       ${movedFrom ? `<p>This is not the page you saved. Your password goes to the new page, so only allow it if you know that page. The saved one is:</p>${place(movedFrom)}` : ""}
       <p>After that, ${escape(name)} can read this site and move around in it. ${job().readsOnly ? "This role is read only, so nothing can be sent or changed." : "You are asked again before anything is sent or changed."} Close the window to end the visit.</p>`, "Allow");
     if (!allowed) throw new SafeError("The user did not allow this sign-in");
@@ -143,7 +155,8 @@ export function createBrowser({ headless = false, name = "Your agent", job: jobI
     <p>${label ? `The link says "${escape(label)}" and goes to:` : "It goes to:"}</p>${place(url)}`, "Open"));
 
   // Shows what the AI pressed and typed, so the user can judge the step itself.
-  const confirm = ({ site, label, detail, typed, pressed, joins }) => ask(`Allow this on ${site}?`, `
+  // A step can be trusted only on this site, on an account that is not new, and when the site itself asks nothing.
+  const confirm = ({ site, label, detail, typed, pressed, joins, elsewhere, fresh }) => askOrTrust(detail || elsewhere || fresh || joins ? null : { kind: "step", site, label }, `Allow this on ${site}?`, `
     <p>${escape(name)} wants to use <strong>${escape(label)}</strong>. This can send or change something on the site.</p>
     ${joins ? "<p>If this opens the account, it also agrees to the terms of the site.</p>" : ""}
     ${detail ? `<p>The site asks: ${escape(detail)}</p>` : ""}

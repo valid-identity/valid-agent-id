@@ -229,6 +229,27 @@ try {
   await tab.unroute("**/api/logins");
   pass("a slow tab does not cover the one that was opened after it");
 
+  await tab.getByRole("tab", { name: "Trusted" }).click();
+  await tab.getByText("Nothing here yet").waitFor();
+  await tab.getByLabel("Site or email address").fill("https://Hosting.example.com/login");
+  await tab.getByRole("button", { name: "Trust it" }).click();
+  await tab.getByText("Sign in to hosting.example.com").waitFor();
+  await tab.getByText("0 of 20 today").waitFor();
+  await tab.getByText("Add a site or a sender").click(); // Folded away once the list has something.
+  await tab.getByLabel("What to trust").selectOption("sender");
+  await tab.getByLabel("Site or email address").fill("not an address");
+  await tab.getByRole("button", { name: "Trust it" }).click();
+  await tab.getByText("That is not an email address").waitFor();
+  await tab.getByLabel("Site or email address").fill("Ana@Shop.example");
+  await tab.getByRole("button", { name: "Trust it" }).click();
+  await tab.getByText("Replies to ana@shop.example").waitFor();
+  await shot("trusted");
+  await tab.getByRole("button", { name: "Remove Sign in to hosting.example.com" }).click();
+  await tab.getByText("Sign in to hosting.example.com").waitFor({ state: "detached" });
+  await tab.getByRole("button", { name: "Remove Replies to ana@shop.example" }).click();
+  await tab.getByText("Nothing here yet").waitFor();
+  pass("the owner adds a trusted site and sender, a wrong one is refused, and both can be removed");
+
   await tab.getByRole("tab", { name: "Connect" }).click();
   await tab.getByText("Not connected yet").waitFor();
   const message = await tab.locator(".paste").first().innerText();
@@ -553,7 +574,7 @@ try {
   assert.deepEqual(again, { ...first, code: code.toUpperCase() });
   pass("removing leaves nothing behind, and the wallet with the recovery code brings everything back");
   assert.deepEqual(errors.filter((text) => !text.includes("status of 400")), []); // The wrong recovery code.
-  assert.equal(errors.length, 4); // The others are "not an address", the role name that was refused and the wrong wallet.
+  assert.equal(errors.length, 5); // The others are "not an address", the trusted sender that was not one, the role name that was refused and the wrong wallet.
 } finally {
   await chrome.close();
   await host.close();

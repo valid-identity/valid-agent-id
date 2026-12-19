@@ -75,11 +75,14 @@ export default function Docs() {
         <Rows head={['Command', 'What it does']} rows={COMMANDS} />
 
         <h2 id="roles">Roles and access</h2>
-        <p>Pick a role, or make your own. Every sign-in waits for your answer, whatever the role. See <a href="/permissions/">Permissions</a> for one sign-in step by step.</p>
+        <p>Pick a role, or make your own. Every sign-in waits for your answer, whatever the role, unless you put the site on your <a href="#trusted">trusted list</a>. See <a href="/permissions/">Permissions</a> for one sign-in step by step.</p>
         <Rows head={['Role', 'What it can do']} rows={ROLES} />
         <h3 id="custom-role">The custom role</h3>
-        <p>A custom role is a small table. There are four areas: email, logins, websites and memory. Each one is set to off, read, or read and write. Two switches sit below: delete, and place orders and pay. Orders only work when websites is set to read and write. Whatever you choose, every reply, sign-in, new account and change on a website still asks you first. Notes are saved without asking, and only you can delete them.</p>
+        <p>A custom role is a small table. There are four areas: email, logins, websites and memory. Each one is set to off, read, or read and write. Two switches sit below: delete, and place orders and pay. Orders only work when websites is set to read and write. Whatever you choose, every reply, sign-in, new account and change on a website still asks you first, unless it is on your trusted list. Notes are saved without asking, and only you can delete them.</p>
         <p>The agent gets the <a href="/tools/">19 tools</a> that fit the role. None of them reveal a password.</p>
+        <h3 id="trusted">The trusted list</h3>
+        <p>Some windows have a box: “Don’t ask again”. Tick it and that step goes on your trusted list. There are three kinds: signing in to one site, replying to one sender, and one step on one site, such as posting a comment. Sites and senders can also be added on your Valid page, in the Trusted tab.</p>
+        <p>Each entry skips the window up to 20 times a day. After that the window comes back until midnight. Opening a new account, deleting, ordering and paying, sending to another site, a question the site asks itself, and a sign-in on a page other than the saved one always ask. Every skipped window is a line in the activity list, so it is in the hourly seal too. The list is locked with your keys, so another program on your computer can’t add to it.</p>
 
         <h2 id="api">Server API</h2>
         <p>The program talks to the Valid server over HTTPS. Answers are JSON.</p>

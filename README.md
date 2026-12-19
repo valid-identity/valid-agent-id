@@ -27,7 +27,7 @@
 An AI agent that works for you needs accounts that aren't yours. Sharing yours means handing over your inbox, your passwords and your 2FA codes to software you can't fully watch.
 
 - **Separate from you.** The agent gets an address like `nova@valididentity.pro`, signs up and signs in with it, and never touches your accounts.
-- **You approve every sign-in.** A separate window on your computer waits for your answer, and websites can't touch it.
+- **You approve every sign-in.** A separate window on your computer waits for your answer, and websites can't touch it. Sites, senders and single steps you trust can skip it, up to 20 times a day each.
 - **No tool reveals a password.** The agent asks Valid to sign in. The password and 2FA code are filled in without the agent ever reading them.
 - **Locked with your keys.** Email, logins and memory are encrypted with keys made from your wallet and a recovery code. The server holds neither.
 - **Works where you already work.** Claude Code, Codex, Cursor and any app that can add an MCP server.

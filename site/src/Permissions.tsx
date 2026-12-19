@@ -45,7 +45,7 @@ export default function Permissions() {
       </section>
       <section className="after">
         <div className="wrap">
-          <div className="intro"><h2>Always asks you first.</h2><p>These open a window on your computer and wait for your answer, whatever the role.</p></div>
+          <div className="intro"><h2>Always asks you first.</h2><p>These open a window on your computer and wait for your answer, whatever the role. Sign-ins, replies and steps on a site can skip the window once you put them on your trusted list.</p></div>
           <table className="known"><tbody>{ASKS.map(([a, b]) => <tr key={a}><th scope="row">{a}</th><td>{b}</td></tr>)}</tbody></table>
         </div>
       </section>
@@ -58,7 +58,7 @@ export default function Permissions() {
       <section className="after">
         <div className="wrap two">
           <div><h2>Every action, on the record.</h2><p>Each hour, Valid puts one fingerprint of what your agent did and of the locked memory on Robinhood Chain. After that, no line of the activity list can be changed or left out without it showing, not even by Valid. What the agent did, where, and what a note says stays private. <a href="/security/">What goes on chain</a></p></div>
-          <div><h2>Trusted sites, later.</h2><p>On the roadmap: let your agent sign in to sites you pick, or answer senders you pick, without asking each time. New sites, payments and deletes will always ask, and every step will still go on the record.</p></div>
+          <div><h2>Trusted, if you choose.</h2><p>Tick “Don’t ask again” in a window, or add a site or a sender on your Valid page. Your agent then signs in there, replies to that sender, or repeats that one step without a window, up to 20 times a day each. New accounts, payments, deletes and other sites always ask, every skipped window goes on the record, and you remove an entry with one click.</p></div>
         </div>
       </section>
     </>

@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, deviceKey, hexToBytes, lock, unlock } from "../src/crypto.mjs";
+import { added, entryOf, listOf, match, removed, used } from "./trusted.mjs";
 
 const MAC = process.platform === "darwin";
 const MAX_LOG_BYTES = 2 * 1024 * 1024;
@@ -161,6 +162,23 @@ export function createDesk(mailbox) {
       return head;
     },
     logHead,
+    // What the owner chose not to be asked about again. In the locked settings, so no other program can add to it.
+    trusted: () => (isLocked(mailbox) ? [] : listOf(mailbox.settings?.trusted, mailbox.settings?.trustUse)),
+    trust(wanted) {
+      const entry = !isLocked(mailbox) && entryOf(wanted?.kind, wanted ?? {});
+      if (!entry) return false;
+      const next = added(mailbox.settings?.trusted, entry);
+      if (next !== mailbox.settings?.trusted) change({ trusted: next });
+      return true;
+    },
+    untrust: (key) => { if (!isLocked(mailbox)) change({ trusted: removed(mailbox.settings?.trusted, key) }); },
+    // The entry that lets this step go ahead without a window, counted for today, or null to ask as usual.
+    useTrust(wanted) {
+      if (isLocked(mailbox) || !here()) return null;
+      const entry = match(mailbox.settings?.trusted, mailbox.settings?.trustUse, wanted);
+      if (entry) change({ trustUse: used(mailbox.settings?.trustUse, entry) });
+      return entry;
+    },
     activity(limit = 200) {
       if (!existsSync(file("activity"))) return [];
       return readFileSync(file("activity"), "utf8").trim().split("\n").slice(-limit).reverse().flatMap((line) => {
