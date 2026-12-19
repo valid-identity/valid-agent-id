@@ -4,7 +4,8 @@
 import { rmSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { createBrowser } from "./browser.mjs";
-import { ownAddress, seal } from "./client.mjs";
+import { ownAddress, phoneQuestions, seal } from "./client.mjs";
+import { askPhone } from "./phone.mjs";
 import { createDesk, isLocked, makeFolder, showPage, socketPath } from "./home.mjs";
 import { allAgents, startPage } from "./page.mjs";
 import { serve } from "./server.mjs";
@@ -75,7 +76,12 @@ export async function startHost({ open = showPage, browserFor = createBrowser } 
       },
       add: (wanted) => desk.trust(wanted),
     };
-    const stop = serve(mailbox, browserFor({ name: mailbox.name[0].toUpperCase() + mailbox.name.slice(1), job: desk.job, onWaiting: onWaiting(mailbox.address), trust }), desk, socket, socket, () => working.delete(stop));
+    // Only once the owner paired a phone. Looked up for each question, so pairing later works at once.
+    const phone = (title, text) => {
+      const paired = desk.saved("phone");
+      return paired ? askPhone({ name: mailbox.name, key: paired.key, wallet: paired.wallet, put: (id, sealed) => phoneQuestions.put(mailbox, id, sealed), get: (id) => phoneQuestions.get(mailbox, id) }, title, text) : null;
+    };
+    const stop = serve(mailbox, browserFor({ name: mailbox.name[0].toUpperCase() + mailbox.name.slice(1), job: desk.job, onWaiting: onWaiting(mailbox.address), trust, phone }), desk, socket, socket, () => working.delete(stop));
     working.add(stop);
     socket.write("{}\n");
   }

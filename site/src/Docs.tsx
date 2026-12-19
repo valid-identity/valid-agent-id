@@ -34,6 +34,8 @@ const SIGNED = [
   ['/notes', 'The agent’s memory, locked the same way.'],
   ['/address', 'Receiving email at a domain of your own.'],
   ['/identity', 'The agent’s ID in the ERC-8004 agent registry on Robinhood Chain. Takes the hash of the registration your wallet sent, and counts it only if it names this agent’s profile and the wallet that owns the agent. GET also says which wallet holds the ID token now.'],
+  ['/approvals', 'Questions for the phone. PUT stores one, locked with a key that only the paired phone has. GET gives the answer once the phone sent it. Your computer checks the wallet signature.'],
+  ['/courier', 'Connects the Telegram bot that brings the links to new questions. The links hold no key and no question.'],
   ['/transfer', 'Handing the agent to another wallet. POST /transfer/start switches the agent to keys made from a transfer code and names the new wallet. POST /transfer/ready says everything is locked for the code. POST /transfer/accept takes the agent with new keys, signed by the named wallet or by the old one.'],
   ['/seal', 'The hourly seal. PUT takes the newest fingerprint of the activity list, a keyed hash made on your computer. GET gives the hour the agent was last sealed, both fingerprints, the proof that they are in that hour’s root, and the Valid transaction on Robinhood Chain that holds the root.'],
 ]
@@ -70,6 +72,10 @@ export default function Docs() {
           <li>The hourly seal. Once an hour, one Valid transaction holds a fingerprint of what each agent did and of the locked memory. It shows no agent names, and nothing of what the agents did. Your Valid page links the transaction.</li>
         </ul>
         <p>The ID is a token, so you can send it to another wallet like any NFT. Moving the ID token alone doesn't move the agent: Valid keeps following the wallet that owns the agent, and your Valid page warns you when the token is in another wallet. Whoever holds the token can change what the public ID says.</p>
+
+        <h3 id="phone">Answer on your phone</h3>
+        <p>Open “Answer on your phone” on your Valid page. Connect Telegram, then scan the QR code with the scanner in your wallet app, so the page opens in the wallet’s browser. That browser keeps a key that only it has.</p>
+        <p>When your agent asks for a yes or a no, your computer locks the question with that key and the server keeps it for ten minutes. Telegram gets a link, never the question. On your phone you read it, press Allow or Deny, and your wallet signs the answer. Your computer counts it only if the wallet that owns the agent signed it for that very question. The window on your computer stays open too, and whichever answers first counts. Saving a password still happens on your computer. Your computer has to be on.</p>
 
         <h3 id="transfer">Hand an agent to another wallet</h3>
         <p>To give an agent to a teammate or a buyer, open “Give to another wallet” on your Valid page and enter their wallet. Your computer makes a transfer code, locks the stored email, logins and memory again for it, and shows you the code. The agent stops working for you right away.</p>

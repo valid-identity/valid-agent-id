@@ -10,6 +10,6 @@ for (const { path } of PAGES) {
 }
 writeFileSync('dist/404.html', page('/404'))
 writeFileSync('dist/robots.txt', `User-agent: *\nAllow: /\n${ORIGIN && `Sitemap: ${ORIGIN}/sitemap.xml\n`}`)
-if (ORIGIN) writeFileSync('dist/sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${PAGES.filter(({ path }) => path !== '/account/').map(({ path }) => `<url><loc>${ORIGIN}${path}</loc></url>`).join('\n')}\n</urlset>\n`)
+if (ORIGIN) writeFileSync('dist/sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${PAGES.filter(({ path }) => !['/account/', '/approve/'].includes(path)).map(({ path }) => `<url><loc>${ORIGIN}${path}</loc></url>`).join('\n')}\n</urlset>\n`)
 else console.warn('No ORIGIN in src/agent.ts yet: built without sitemap, canonical links and share picture.')
 rmSync('.ssr', { recursive: true })

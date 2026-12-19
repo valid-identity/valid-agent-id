@@ -123,3 +123,16 @@ CREATE INDEX IF NOT EXISTS replies_by_time ON replies (sent_at);
 -- New addresses and reported payments per internet connection, kept for one day. "source" is a tag, not the IP address.
 CREATE TABLE IF NOT EXISTS claims (source TEXT NOT NULL, claimed_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS claims_by_source ON claims (source);
+-- A question the owner can answer on their phone, locked with a key only the phone has. Kept a day at most.
+CREATE TABLE IF NOT EXISTS approvals (
+  mailbox TEXT NOT NULL REFERENCES mailboxes(name),
+  id TEXT NOT NULL,
+  sealed TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  answer TEXT,
+  signature TEXT,
+  answered_at INTEGER,
+  PRIMARY KEY (mailbox, id)
+);
+-- Where the Telegram bot sends the links for one agent, once the owner connected it with a one-time code.
+CREATE TABLE IF NOT EXISTS couriers (mailbox TEXT PRIMARY KEY REFERENCES mailboxes(name), chat_id TEXT, code TEXT, code_at INTEGER);

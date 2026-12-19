@@ -659,6 +659,7 @@ function desk(state, all) {
   app.replaceChildren(el("div.desk", {},
     el("aside", {}, brand(), others, el("div.card", {}, canvas), says, stop, work, chainId,
       recovery,
+      onPhone(state),
       handOff(state),
       el("details", {}, el("summary", {}, "Remove from this computer"), el("p", {}, "The email, logins and memory stay stored and locked. Your wallet and the recovery code bring them back. Save the code first."),
         el("label", { htmlFor: "gone" }, "Type the address to remove it"), typed, button("Remove", async () => { await api("forget", { address: typed.value.trim() }); look(""); await begin(); }, "line")),
@@ -671,6 +672,38 @@ function desk(state, all) {
   const todayTimer = setInterval(() => { if (!document.contains(todayLine)) return clearInterval(todayTimer); if (!document.hidden) drawToday(); }, 30_000);
   api("identity").then(drawId, (error) => id.replaceChildren(el("p.problem", { role: "alert" }, error.message)));
   api("seal").then(drawSeal, () => {}); // The page works without it.
+}
+
+// ---------- Answering on the phone
+
+// Pairing shows a QR code once. The Telegram bot only brings links; the question itself is locked for the phone.
+function onPhone(state) {
+  const name = shown(state.name);
+  const part = el("div");
+  const box = el("details", { ontoggle: () => { if (box.open) draw().catch((error) => part.replaceChildren(el("p.problem", { role: "alert" }, error.message))); } },
+    el("summary", {}, "Answer on your phone"), part);
+  async function draw(qr) {
+    const { paired, courier } = await api("phone");
+    const telegram = !courier.on
+      ? el("p", {}, "The Telegram bot that brings the links isn't set up on this Valid server yet.")
+      : courier.connected
+        ? el("p", {}, "Telegram is connected: a link comes there when a question waits.")
+        : el("div", {}, el("p", {}, "1. Connect Telegram. Links to new questions come there, never the questions themselves."),
+          button("Connect Telegram", async () => { const { link } = await api("phone/courier", {}); window.open(link, "_blank", "noopener"); }, "line"),
+          button("I pressed Start", () => draw(), "line"));
+    const second = courier.on ? "2. " : "";
+    const pairing = paired && !qr
+      ? [el("p", {}, `This computer has a paired phone. When ${name} asks you something, open the link in your wallet app's browser, read it, and allow or deny with a signature. The window here stays open too: whichever answers first counts.`),
+        button("Unpair the phone", async () => { await api("phone/remove", {}); await draw(); }, "line.danger")]
+      : qr
+        ? [el("p", {}, `${second}Scan this with the QR scanner in your wallet app, so it opens in the wallet's browser (in MetaMask: the scan icon). That browser keeps the key, so use it for every link.`),
+          el("div.qr", { role: "img", "aria-label": "QR code that pairs your phone" }, new DOMParser().parseFromString(qr, "image/svg+xml").documentElement),
+          button("Done", () => draw(), "line")]
+        : [el("p", {}, `${second}Pair your phone. Answers count only when the wallet that owns ${name} signs them.`),
+          button("Show the QR code", async () => draw((await api("phone/pair", {})).qr), "line")];
+    part.replaceChildren(...[telegram, ...pairing].flat());
+  }
+  return box;
 }
 
 // ---------- Handing an agent to another wallet

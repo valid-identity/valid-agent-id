@@ -383,3 +383,14 @@ export const transfer = {
   ready: (mailbox) => call(mailbox, "/transfer/ready", "POST", json({})),
   accept: async (mailbox, body) => (await call(mailbox, "/transfer/accept", "POST", json(body))).json(),
 };
+
+// ---------- Questions on the owner's phone
+export const phoneQuestions = {
+  put: (mailbox, id, sealed) => call(mailbox, `/approvals/${id}`, "PUT", json({ sealed })),
+  get: async (mailbox, id) => (await call(mailbox, `/approvals/${id}`)).json(),
+};
+export const courier = {
+  start: async (mailbox) => (await call(mailbox, "/courier/start", "POST", json({}))).json(),
+  read: async (mailbox) => (await call(mailbox, "/courier")).json(),
+  remove: async (mailbox) => (await call(mailbox, "/courier", "DELETE")).json(),
+};

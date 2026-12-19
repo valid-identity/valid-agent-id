@@ -9,6 +9,7 @@ export const PAGES = [
   { path: '/docs/', nav: 'Docs', title: 'Valid docs: connect an AI app, roles, server API and prices', description: 'How to connect Claude Code, Codex or Cursor to your agent, how Valid uses Robinhood Chain, what each role can do, the server API, the prices and how to run it yourself.' },
   { path: '/faq/', nav: 'FAQ', title: 'Valid FAQ: AI apps, roles, wallets and price', description: 'Answers about supported AI apps, custom roles, wallets, recovery codes, email, your own domain and what happens on a new computer.' },
   { path: '/account/', nav: '', title: 'Your Valid account: agents owned by your wallet', description: 'Sign in with your wallet to see your AI agents, their email addresses and Robinhood Chain IDs. Email, logins and memory open only on your own computer.' },
+  { path: '/approve/', nav: '', title: 'Answer your Valid agent', description: 'Allow or deny what your AI agent asked, from your phone. Your wallet signs the answer.' },
   { path: '/start/', nav: '', title: 'Sign in to Valid and set up your AI agent', description: 'Sign in with your wallet, name your agent, choose the access and save a recovery code. Then connect Claude, Codex, Cursor or another AI app.' },
 ]
 const MISSING = { path: '', nav: '', title: 'Page not found | Valid', description: 'This page does not exist.' }
@@ -28,7 +29,7 @@ export function head(path: string) {
   return [
     `<title>${escape(page.title)}</title>`,
     meta('name', 'description', page.description),
-    (page === MISSING || page.path === '/account/') && meta('name', 'robots', 'noindex'), // Nothing to find there without a wallet.
+    (page === MISSING || page.path === '/account/' || page.path === '/approve/') && meta('name', 'robots', 'noindex'), // Nothing to find there without a wallet.
     meta('property', 'og:type', 'website'), meta('property', 'og:site_name', 'Valid'),
     meta('property', 'og:title', page.title), meta('property', 'og:description', page.description),
     meta('name', 'twitter:card', 'summary_large_image'), meta('name', 'twitter:site', `@${X_HANDLE}`),
