@@ -1,5 +1,5 @@
 {
-  // Local test only. There is no real database or bucket behind these names yet.
+  // Local test values at the top level. The live service is env.production at the bottom.
   "name": "valid-mail",
   "main": "src/worker.mjs",
   "compatibility_date": "2026-11-01",
@@ -22,5 +22,20 @@
   "triggers": { "crons": ["17 * * * *"] },
   "send_email": [{ "name": "EMAIL" }],
   "d1_databases": [{ "binding": "DB", "database_name": "valid-mail", "database_id": "00000000-0000-0000-0000-000000000000" }],
-  "r2_buckets": [{ "binding": "MAIL", "bucket_name": "valid-mail" }]
+  "r2_buckets": [{ "binding": "MAIL", "bucket_name": "valid-mail" }],
+  // The live service: `npm run deploy`. Wrangler copies nothing from above into an environment, so every
+  // binding is listed again. Secrets: SERVER_SECRET always; SPONSOR_KEY, the Telegram ones and the Amazon ones
+  // only to turn those parts on. PAY_TO and RPC_URL are left out until the owner picks them: nothing is sold then.
+  "env": {
+    "production": {
+      "name": "valid-mail",
+      "workers_dev": false,
+      "routes": [{ "pattern": "api.valididentity.pro", "custom_domain": true }],
+      "vars": { "MAIL_DOMAIN": "valididentity.pro", "SITE_ORIGIN": "https://valididentity.pro", "SERVER_URL": "https://api.valididentity.pro", "DAILY_REPLIES_TOTAL": 90, "DOMAIN_PRICE": "12" },
+      "triggers": { "crons": ["17 * * * *"] },
+      "send_email": [{ "name": "EMAIL" }],
+      "d1_databases": [{ "binding": "DB", "database_name": "valid-mail", "database_id": "706b9b96-d58e-4776-84a6-39f3bba7968c" }],
+      "r2_buckets": [{ "binding": "MAIL", "bucket_name": "valid-mail" }]
+    }
+  }
 }

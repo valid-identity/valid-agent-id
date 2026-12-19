@@ -85,7 +85,7 @@ The encryption code is in [`app/src/crypto.mjs`](app/src/crypto.mjs) and uses th
 
 ## Local development
 
-Requirements: Node 22.14 or newer, and Google Chrome for the page checks. No wallet, keys or real email are needed: the program runs against a local server with sample agents.
+Requirements: Node 22.14 or newer, and Google Chrome for the page checks. No wallet, keys or real email are needed: the program runs against a local server with sample agents. `app/local.env` points a copy of the repository at that local server. The npm package doesn't carry it, so `npx valid-agent-id` uses the live service.
 
 ```bash
 git clone https://github.com/valid-identity/valid-agent-id.git
