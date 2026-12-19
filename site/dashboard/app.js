@@ -321,6 +321,7 @@ const SAID = {
   add_login: ["Saved a login", "Saved the login"], sign_in: ["Signed in", "Signed in to"], sign_up: ["Started a new account", "Started a new account on"], delete_login: ["Deleted a login", "Deleted the login"],
   fill_password: ["Filled in a new password", "Filled in a new password on"], open_email_link: ["Opened a link from an email", "Opened a link from an email:"],
   read_page: ["Read a page", "Read"], click: ["Pressed something", "Pressed something, now on"], fill: ["Filled in a form", "Filled in a form on"], go_back: ["Went back", "Went back to"], close_site: ["Closed the site", ""], recall: ["Looked in memory", ""], remember: ["Saved a note to memory", ""],
+  trusted: ["Went ahead without asking you", "Went ahead without asking you, from your trusted list:"],
 };
 const TRIED = {
   list_emails: "look through the inbox", read_email: "read an email", read_attachment: "open a file", reply_email: "reply to an email", delete_emails: "delete emails", list_logins: "see the saved logins", add_login: "save a login", sign_in: "sign in", sign_up: "open an account",
@@ -449,6 +450,29 @@ function desk(state, all) {
     timer = setInterval(() => { if (!document.hidden) draw().catch(() => {}); }, 4_000);
   }
 
+  // ----- Steps the owner chose not to be asked about
+  async function trusted(sheet) {
+    const { trusted: list, daily } = await api("trusted");
+    const kind = el("select", { id: "kind" }, el("option", { value: "site" }, "A site to sign in to"), el("option", { value: "sender" }, "A sender to reply to"));
+    const input = el("input", { id: "what", autocomplete: "off", spellcheck: false, required: true, placeholder: "github.com" });
+    kind.onchange = () => { input.placeholder = kind.value === "site" ? "github.com" : "ana@shop.example"; };
+    const form = el("form.add", { onsubmit: (event) => event.preventDefault() },
+      el("label", { htmlFor: "kind" }, "What to trust"), kind,
+      el("label", { htmlFor: "what" }, "Site or email address"), input,
+      button("Trust it", async () => {
+        if (!form.reportValidity()) return;
+        await api("trusted/add", kind.value === "site" ? { kind: "site", site: input.value.trim() } : { kind: "sender", address: input.value.trim() });
+        await show(trusted);
+      }));
+    const words = ({ kind: k, site, label, address }) => ({ site: `Sign in to ${site}`, step: `“${label}” on ${site}`, sender: `Replies to ${address}` })[k];
+    sheet.replaceChildren(
+      el("p.text", {}, `${name} goes ahead without a Valid window for these, up to ${daily} times a day each. After that the window comes back. New accounts, deleting, paying, other sites and questions a site asks itself always ask you.`),
+      el("ul.rows", {}, list.map((entry) => el("li.trusted", {}, el("span.who", {}, words(entry)), el("span", {}, `${entry.usedToday} of ${daily} today`),
+        el("div", {}, button("Remove", async () => { await api("trusted/remove", { key: entry.key }); await show(trusted); }, "line.danger", `Remove ${words(entry)}`))))),
+      list.length ? "" : el("p.empty", {}, `Nothing here yet. Tick “Don't ask again” in a Valid window, or add a site or a sender below.`),
+      el("details", { open: !list.length }, el("summary", {}, "Add a site or a sender"), el("p", {}, `A single step on a site, such as posting a comment, is added from the window where ${name} asks for it.`), form));
+  }
+
   // ----- An address on the owner's domain
   const date = new Intl.DateTimeFormat("en-US", { day: "numeric", month: "long", year: "numeric" });
   const copy = (text, what) => button("Copy", () => navigator.clipboard.writeText(text), "line", `Copy ${what}`);
@@ -521,7 +545,7 @@ function desk(state, all) {
     }, 2_000);
   }
 
-  const tabs = [["Connect", connect], ["Email", emails], ["Logins", accounts], ["Memory", memory], ["Activity", activity], ["Domain", ownDomain]];
+  const tabs = [["Connect", connect], ["Email", emails], ["Logins", accounts], ["Memory", memory], ["Activity", activity], ["Trusted", trusted], ["Domain", ownDomain]];
   const bar = el("div.tabs", { role: "tablist", "aria-label": "What to see" }, tabs.map(([label, view]) => el("button", { type: "button", role: "tab", "aria-controls": "panel", onclick: () => show(view) }, label)));
   async function show(view, query) {
     clearInterval(timer);

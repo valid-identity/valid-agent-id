@@ -8,6 +8,7 @@ import { ownAddress, seal } from "./client.mjs";
 import { createDesk, isLocked, makeFolder, showPage, socketPath } from "./home.mjs";
 import { allAgents, startPage } from "./page.mjs";
 import { serve } from "./server.mjs";
+import { describe } from "./trusted.mjs";
 
 const ASK_AGAIN_MS = 60_000;
 const MAX_LINE = 1_000;
@@ -65,7 +66,16 @@ export async function startHost({ open = showPage, browserFor = createBrowser } 
     // Each new line of the activity log goes to the server as one hash, for the hourly seal.
     const note = (entry) => { const head = base.note(entry); if (head) seal.report(mailbox, head).catch(() => {}); };
     const desk = { ...base, note, askToUnlock };
-    const stop = serve(mailbox, browserFor({ name: mailbox.name[0].toUpperCase() + mailbox.name.slice(1), job: desk.job, onWaiting: onWaiting(mailbox.address) }), desk, socket, socket, () => working.delete(stop));
+    // A step on the trusted list goes ahead without a window, and gets a line of its own in the sealed log.
+    const trust = {
+      check(wanted) {
+        const entry = desk.useTrust(wanted);
+        if (entry) note({ tool: "trusted", ok: true, about: describe(entry) });
+        return Boolean(entry);
+      },
+      add: (wanted) => desk.trust(wanted),
+    };
+    const stop = serve(mailbox, browserFor({ name: mailbox.name[0].toUpperCase() + mailbox.name.slice(1), job: desk.job, onWaiting: onWaiting(mailbox.address), trust }), desk, socket, socket, () => working.delete(stop));
     working.add(stop);
     socket.write("{}\n");
   }

@@ -37,6 +37,13 @@ const answers = {
   "notes/add": (agent, { text }) => { agent.notes.unshift({ id: crypto.randomUUID(), text: text.trim() || refuse("The note is empty"), savedBy: "owner", savedAt: new Date().toISOString() }); return {}; },
   "notes/delete": (agent, { id }) => { agent.notes = agent.notes.filter((n) => n.id !== id); return {}; },
   activity: () => [],
+  trusted: (agent) => ({ trusted: (agent.trusted ??= [{ kind: "site", site: "github.com", key: "site|github.com|", usedToday: 3, daily: 20 }]), daily: 20 }),
+  "trusted/add": (agent, { kind, site, address }) => {
+    const entry = kind === "site" ? { kind, site: URL.parse(/^https?:/.test(site) ? site : `https://${site}`)?.host || refuse("That is not a website") } : { kind, address: /^[^\s@]+@[^\s@]+$/.test(address) ? address.toLowerCase() : refuse("That is not an email address") };
+    (agent.trusted ??= []).push({ ...entry, key: `${kind}|${entry.site ?? entry.address}|`, usedToday: 0, daily: 20 });
+    return {};
+  },
+  "trusted/remove": (agent, { key }) => { agent.trusted = (agent.trusted ?? []).filter((t) => t.key !== key); return {}; },
   today: () => ({ arrived: 5, read: 3, replied: 1, sites: 2, accounts: 0, notes: 2, blocked: 1, waiting: 0 }), // A sample day.
   job: (agent, { job }) => { agent.job = cleanJob(job) ?? refuse("Give the role a name of up to 24 letters and numbers"); return { job: agent.job }; },
   pause: (agent, { paused }) => { agent.paused = paused; return { paused }; },

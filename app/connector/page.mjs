@@ -12,6 +12,7 @@ import { SafeError } from "./browser.mjs";
 import { addLogin, deleteEmails, deleteLogin, deleteNote, downloadAttachment, identity, isMine, listEmails, listLogins, MAX_NOTE, ownAddress, readEmail, recall, remember, seal } from "./client.mjs";
 import { createDesk, forgetMailbox, listAgents, lockedMailbox, lockMailbox, saveMailbox, unfinishedPayment, unlockMailbox } from "./home.mjs";
 import { arrivedToday, today } from "./today.mjs";
+import { DAILY } from "./trusted.mjs";
 import { AREAS, cleanJob, LEVELS, ROLES, STEPS, SWITCHES } from "./jobs.mjs";
 
 const MAX_BODY = 64 * 1024;
@@ -35,6 +36,8 @@ async function bodyOf(request) {
   const body = size ? JSON.parse(Buffer.concat(parts).toString("utf8")) : {};
   return body && typeof body === "object" ? body : {};
 }
+// A site as the saved logins name it (the host, such as github.com), from that or a whole address.
+const siteOf = (typed) => { const url = URL.parse(/^https?:\/\//i.test(typed) ? typed : `https://${typed}`); if (!url?.host.includes(".")) throw new SafeError("That is not a website"); return url.host.toLowerCase(); };
 const text = (value, name, max = 1000) => { if (typeof value !== "string" || !value.trim() || value.length > max) throw new SafeError(`${name} is missing or too long`); return value.trim(); };
 
 // All agents of this computer, locked until their owner signs. The page and the AI apps share these.
@@ -153,6 +156,14 @@ export async function startPage({ mailboxes = allAgents(), onUnlock = () => {}, 
     "POST notes/add": ({ text: note }, query, agent) => remember(needed(agent), text(note, "The note", MAX_NOTE), "owner"),
     "POST notes/delete": ({ id }, query, agent) => deleteNote(needed(agent), text(id, "The note")),
     "GET activity": (body, query, agent) => createDesk(needed(agent)).activity(),
+    "GET trusted": (body, query, agent) => ({ trusted: createDesk(needed(agent)).trusted(), daily: DAILY }),
+    // From the page only a site or a sender. A single step is added in the window where it is asked.
+    "POST trusted/add": ({ kind, site, address }, query, agent) => {
+      const wanted = kind === "site" ? { kind, site: siteOf(text(site, "The site", 500)) } : kind === "sender" ? { kind, address: text(address, "The address", 320) } : null;
+      if (!wanted || !createDesk(needed(agent)).trust(wanted)) throw new SafeError(kind === "sender" ? "That is not an email address" : "That is not a website");
+      return {};
+    },
+    "POST trusted/remove": ({ key }, query, agent) => { createDesk(needed(agent)).untrust(text(key, "The entry", 700)); return {}; },
     "GET today": async (body, query, agent) => {
       const mailbox = needed(agent);
       // The server only knows when an email came in, so this count costs it nothing to say. Without it the rest still shows.

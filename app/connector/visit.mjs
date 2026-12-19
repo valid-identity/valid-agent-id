@@ -143,7 +143,7 @@ export function createVisit({ context, login, address = login.url, newLogin, job
     if (job().readsOnly) { current.refused = true; return Promise.resolve(false); } // Nothing to ask: it may not do this at all.
     if ((current.questions += 1) > MAX_QUESTIONS) { current.refused = true; return Promise.resolve(false); }
     current.answer = confirm({
-      site: to ?? (URL.parse(page()?.url() ?? "")?.host || login.site), label: current.label, detail, typed: [...typed], joins: fresh && !current.typing,
+      site: to ?? (URL.parse(page()?.url() ?? "")?.host || login.site), label: current.label, detail, typed: [...typed], joins: fresh && !current.typing, elsewhere: Boolean(to), fresh,
       pressed: [...pressed].filter((label) => label !== current.label),
     }).then((yes) => {
       if (yes) { typed = []; pressed = new Set(); } else current.refused = true;
