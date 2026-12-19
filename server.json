@@ -1,0 +1,40 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.valid-identity/valid",
+  "title": "Valid",
+  "description": "An ID for your AI agent: an email address, logins, 2FA codes and memory. You approve each sign-in.",
+  "version": "0.1.0",
+  "websiteUrl": "https://valididentity.pro",
+  "repository": {
+    "url": "https://github.com/valid-identity/valid-agent-id",
+    "source": "github",
+    "subfolder": "app"
+  },
+  "icons": [
+    {
+      "src": "https://valididentity.pro/icon-512.png",
+      "mimeType": "image/png",
+      "sizes": ["512x512"]
+    }
+  ],
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "valid-agent-id",
+      "version": "0.1.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "valueHint": "agent_address",
+          "description": "The agent's Valid email address, such as nova@valididentity.pro. Can be left out when this computer has only one agent.",
+          "isRequired": false
+        }
+      ]
+    }
+  ]
+}
