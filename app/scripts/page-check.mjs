@@ -59,7 +59,7 @@ for (let tries = 0; !(await fetch(process.env.SERVER).catch(() => null)); tries 
 
 const { startHost } = await import("../connector/host.mjs");
 const { createDesk, listAgents, lockedMailbox, unlockMailbox } = await import("../connector/home.mjs");
-const { unlockMessage } = await import("../src/crypto.mjs");
+const { newRecoveryCode, unlockMessage } = await import("../src/crypto.mjs");
 const host = await startHost({ open: () => {} }); // The connector below reaches this one.
 const { page } = host;
 const chrome = await chromium.launch({ channel: "chrome", headless: true });
@@ -573,8 +573,57 @@ try {
   const { since: _, ...first } = mailbox;
   assert.deepEqual(again, { ...first, code: code.toUpperCase() });
   pass("removing leaves nothing behind, and the wallet with the recovery code brings everything back");
+
+  // Handing the agent to another wallet: a new code, new keys, and the same email, logins and memory.
+  const panelOf = async (tabName) => { await tab.getByRole("tab", { name: tabName }).click(); await tab.waitForTimeout(500); return tab.locator(".panel").innerText(); };
+  const before = { email: await panelOf("Email"), logins: await panelOf("Logins"), memory: await panelOf("Memory") };
+  await tab.getByText("Give to another wallet").click();
+  await tab.getByLabel("The new owner's wallet").fill("0x123");
+  await tab.getByRole("button", { name: "Hand over" }).click();
+  await tab.getByText("That is not a wallet address").waitFor();
+  const buyer = privateKeyToAccount(generatePrivateKey());
+  await tab.getByLabel("The new owner's wallet").fill(buyer.address);
+  await tab.getByRole("button", { name: "Hand over" }).click();
+  await tab.getByText("Give this code to the new owner.").waitFor();
+  const handCode = (await tab.locator(".secret").innerText()).trim();
+  assert.notEqual(handCode, code.toUpperCase());
+  await shot("handed-over");
+  if (await tab.getByRole("button", { name: /^Move ID \d+ with Test Wallet$/ }).count()) {
+    await tab.getByRole("button", { name: /^Move ID \d+ with Test Wallet$/ }).click();
+    await tab.getByText("The token moves once Robinhood Chain confirms").waitFor();
+    const [, [{ to: registry, data }]] = sentByWallet.at(-1);
+    assert.equal(data.slice(0, 10), "0x23b872dd");
+    assert.equal(`0x${data.slice(98, 138)}`, buyer.address.toLowerCase());
+    assert.ok(registry);
+  }
+  await tab.getByRole("button", { name: "Remove from this computer" }).click();
+  await tab.waitForFunction((gone) => !document.body.innerText.includes(gone), "Give this code to the new owner.");
+  assert.ok(!listAgents().includes(address));
+  // The new owner, with their own wallet.
+  account = buyer; signed = 0;
+  const adding = tab.getByRole("button", { name: "Add an agent" });
+  await adding.or(tab.getByText("Sign in with your wallet")).first().waitFor();
+  if (await adding.count()) await adding.click(); // With other agents here, the page shows them first.
+  await signIn();
+  await tab.getByLabel("Agent name").fill(name);
+  await tab.getByText("Receive an agent from another wallet").click();
+  await tab.getByLabel("Transfer code").fill(newRecoveryCode());
+  await tab.getByRole("button", { name: "Receive" }).click();
+  await tab.getByText("do not belong together").waitFor();
+  await tab.getByLabel("Transfer code").fill(handCode);
+  await tab.getByRole("button", { name: "Receive" }).click();
+  await tab.getByText("Save your recovery code").waitFor();
+  const newCode = (await tab.locator(".secret").innerText()).trim();
+  assert.notEqual(newCode, handCode);
+  await tab.getByLabel("Saved it?").fill(newCode.slice(-5));
+  await tab.getByRole("button", { name: "Continue" }).click();
+  await tab.getByRole("tab", { name: "Email" }).waitFor();
+  for (const view of ["Email", "Logins", "Memory"]) assert.equal(await panelOf(view), before[view.toLowerCase()], `${view} came along`);
+  const taken = await readMailbox(address);
+  assert.equal(taken.job, mailbox.job);
+  pass("an agent goes to another wallet with a transfer code, and the new owner has the same email, logins and memory");
   assert.deepEqual(errors.filter((text) => !text.includes("status of 400")), []); // The wrong recovery code.
-  assert.equal(errors.length, 5); // The others are "not an address", the trusted sender that was not one, the role name that was refused and the wrong wallet.
+  assert.equal(errors.length, 7); // The others are "not an address", the trusted sender that was not one, the role name that was refused, the wrong wallet, the hand-over to "0x123" and the wrong transfer code.
 } finally {
   await chrome.close();
   await host.close();

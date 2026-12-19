@@ -4,12 +4,12 @@ import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
-import { bytesToHex, claimMessage, keysFromSignature, newRecoveryCode, unlockMessage } from "../src/crypto.mjs";
+import { boxKeyOf, bytesToHex, claimMessage, hexToBytes, keysFromSignature, keysFromTransferCode, lock, newRecoveryCode, unlock, unlockMessage } from "../src/crypto.mjs";
 import { FREE_AGENTS } from "../src/pay.mjs";
 import { DOMAIN, SERVER } from "../src/place.mjs";
 import { connectFor } from "./connect.mjs";
 import { SafeError } from "./browser.mjs";
-import { addLogin, deleteEmails, deleteLogin, deleteNote, downloadAttachment, identity, isMine, listEmails, listLogins, MAX_NOTE, ownAddress, readEmail, recall, remember, seal } from "./client.mjs";
+import { addLogin, deleteEmails, deleteLogin, deleteNote, downloadAttachment, identity, isMine, listEmails, listLogins, MAX_NOTE, ownAddress, readEmail, recall, relockAll, remember, seal, transfer } from "./client.mjs";
 import { createDesk, forgetMailbox, listAgents, lockedMailbox, lockMailbox, saveMailbox, unfinishedPayment, unlockMailbox } from "./home.mjs";
 import { arrivedToday, today } from "./today.mjs";
 import { DAILY } from "./trusted.mjs";
@@ -49,11 +49,49 @@ export async function startPage({ mailboxes = allAgents(), onUnlock = () => {}, 
   const sessions = new Map();
   const removed = new Map(); // An AI app can still hold on to one of these, and goes on when the owner brings it back.
   let pending; // The keys of an address that is not claimed yet.
+  let receiving; // The keys of an agent that another wallet hands over, until this wallet signed for it.
   const pass = bytesToHex(randomBytes(32));
   const needed = (agent) => { if (!mailboxes.has(agent)) throw new SafeError("This agent is locked or no longer on this computer. Reload the page"); return mailboxes.get(agent); };
   const jobIn = (job) => { const clean = cleanJob(job); if (!clean) throw new SafeError("Give the role a name of up to 24 letters and numbers"); return clean; };
   // The owner is the one clicking here, so nothing has to be asked again.
   const owner = { askToDelete: async () => true, askToDeleteEmails: async () => true };
+
+  // ----- Handing an agent to another wallet
+  // The agent as the server knows it while the transfer code is in charge.
+  const withCode = (mailbox, keys) => ({ server: mailbox.server, name: mailbox.name, authSecret: keys.authSecret });
+  const runs = new Map(); // One run per agent at a time, also when the page asks twice.
+  const once = (mailbox, task) => { if (!runs.has(mailbox.address)) runs.set(mailbox.address, task().finally(() => runs.delete(mailbox.address))); return runs.get(mailbox.address); };
+
+  // The old owner's side. The code is saved before the server hears of it, so a crash can't lose the agent.
+  // Then everything stored is locked again for the code, and only then may the new wallet take it.
+  const handOver = (mailbox) => once(mailbox, async () => {
+    const desk = createDesk(mailbox);
+    const { to, code, note } = desk.saved("handover");
+    const keys = keysFromTransferCode(code);
+    const there = withCode(mailbox, keys);
+    const known = await transfer.read(there).catch((error) => { if (error.status === 401) return null; throw error; });
+    if (!known) await transfer.start(mailbox, { to, boxKey: keys.boxKey, authKey: keys.authKey, note });
+    const done = await relockAll(there, mailbox, keys);
+    await transfer.ready(there);
+    desk.save("handover", { ...desk.saved("handover"), ready: true });
+    return done;
+  });
+
+  // The new owner's side, after the server gave the agent to this wallet. Whatever is still locked for the
+  // transfer code is locked again for this wallet's keys. Runs again at every unlock until it is all done.
+  const takeOver = (mailbox) => once(mailbox, async () => {
+    const desk = createDesk(mailbox);
+    const from = desk.saved("relockFrom");
+    if (!from) return null;
+    const done = await relockAll(mailbox, { boxSecret: hexToBytes(from.box), vaultSecret: hexToBytes(from.vault) }, { boxSecret: mailbox.boxSecret, vaultSecret: mailbox.vaultSecret, boxKey: boxKeyOf(mailbox.boxSecret) });
+    desk.save("relockFrom", undefined);
+    return done;
+  });
+  const goOn = (mailbox) => {
+    const desk = createDesk(mailbox);
+    if (desk.saved("handover") && !desk.saved("handover").ready) handOver(mailbox).catch(() => {});
+    if (desk.saved("relockFrom")) takeOver(mailbox).catch(() => {});
+  };
 
   // Opens every agent that this wallet owns here, and adds them to the session.
   function signIn(signature, known) {
@@ -61,7 +99,7 @@ export async function startPage({ mailboxes = allAgents(), onUnlock = () => {}, 
     if (!mine.length) throw new SafeError("This wallet doesn't own an agent on this computer. Choose another wallet");
     const session = sessions.has(known) ? known : bytesToHex(randomBytes(32));
     const all = sessions.get(session) ?? new Set();
-    for (const mailbox of mine) { all.add(mailbox.address); onUnlock(mailbox); }
+    for (const mailbox of mine) { all.add(mailbox.address); onUnlock(mailbox); goOn(mailbox); }
     sessions.set(session, all);
     return session;
   }
@@ -89,7 +127,12 @@ export async function startPage({ mailboxes = allAgents(), onUnlock = () => {}, 
     return paid;
   }
 
-  const about = (mailbox) => { const desk = createDesk(mailbox); return { name: mailbox.name, address: mailbox.address, job: desk.job(), paused: desk.paused(), connectedAt: desk.metAt(), connect: connectFor(mailbox) }; };
+  const about = (mailbox) => {
+    const desk = createDesk(mailbox);
+    const handover = desk.saved("handover");
+    return { name: mailbox.name, address: mailbox.address, job: desk.job(), paused: desk.paused(), connectedAt: desk.metAt(), connect: connectFor(mailbox),
+      ...(handover && { handover: { to: handover.to, ready: Boolean(handover.ready), agentId: handover.agentId ?? null, registry: handover.registry, chain: handover.chain, from: handover.from } }), ...(desk.saved("relockFrom") && { relocking: true }) };
+  };
 
   const actions = {
     "GET state": (body, query, agent, session) => {
@@ -172,6 +215,60 @@ export async function startPage({ mailboxes = allAgents(), onUnlock = () => {}, 
     },
     "POST job": ({ job }, query, agent) => { const clean = jobIn(job); createDesk(needed(agent)).setJob(clean); return { job: clean }; },
     "POST pause": ({ paused }, query, agent) => { createDesk(needed(agent)).pause(paused === true); return { paused: paused === true }; },
+    // The old owner names the wallet. The agent stops at once, because its keys are about to change.
+    "POST transfer/start": async ({ to }, query, agent) => {
+      const mailbox = needed(agent);
+      const desk = createDesk(mailbox);
+      if (!desk.saved("handover")) {
+        const wallet = text(to, "The wallet", 42);
+        if (!/^0x[0-9a-fA-F]{40}$/.test(wallet)) throw new SafeError("That is not a wallet address. It starts with 0x and has 40 more letters and numbers");
+        if ((await ownAddress.read(mailbox)).address) throw new SafeError("Remove the address on your own domain first, on the Domain tab. It belongs to your wallet");
+        const id = await identity.read(mailbox).catch(() => ({}));
+        if (wallet.toLowerCase() === id.wallet) throw new SafeError("That is the wallet that owns this agent now");
+        const code = newRecoveryCode();
+        const note = bytesToHex(lock(new TextEncoder().encode(JSON.stringify({ job: desk.job() })), keysFromTransferCode(code).vaultSecret, "handover"));
+        desk.pause(true);
+        desk.save("handover", { to: wallet.toLowerCase(), code, note, ready: false, agentId: id.agentId ?? null, registry: id.registry, chain: id.chain, from: id.wallet });
+      }
+      const done = await handOver(mailbox);
+      return { ...done, code: desk.saved("handover").code };
+    },
+    "GET transfer/code": (body, query, agent) => ({ code: createDesk(needed(agent)).saved("handover")?.code ?? null }),
+
+    // The new owner: the name and the transfer code open the agent, and this wallet's signature makes new keys.
+    "POST receive/keys": async ({ name, wallet, signature, code }) => {
+      let codeKeys;
+      try { codeKeys = keysFromTransferCode(text(code, "The transfer code", 60)); } catch { throw new SafeError("This is not a transfer code. It has 30 letters and numbers"); }
+      const address = `${text(name, "The name", 30).toLowerCase()}@${DOMAIN}`;
+      if (mailboxes.has(address)) throw new SafeError(`${address} is still on this computer. To take it back, remove it here first, then receive it with the transfer code`);
+      const there = { server: SERVER, name: address.split("@")[0], authSecret: codeKeys.authSecret };
+      const known = await transfer.read(there).catch((error) => { if (error.status === 401) throw new SafeError("This name and transfer code do not belong together"); throw error; });
+      if (!known.to) throw new SafeError("This agent is not being handed over");
+      if (!known.ready) throw new SafeError("The old owner's computer is still locking everything for the hand-over. Try again in a few minutes");
+      let job = "researcher";
+      try { job = cleanJob(JSON.parse(new TextDecoder().decode(unlock(hexToBytes(known.note), codeKeys.vaultSecret, "handover"))).job) ?? job; } catch { /* The role is only a start. */ }
+      const recovery = newRecoveryCode();
+      const keys = keysFromSignature(text(signature, "The signature"), recovery);
+      receiving = { server: SERVER, name: there.name, address, job, code: recovery, signature, wallet: text(wallet, "The wallet", 60), issuedAt: Date.now(), codeKeys, ...keys };
+      return { claim: claimMessage({ domain: DOMAIN, name: there.name, boxKey: keys.boxKey, authKey: keys.authKey, issuedAt: receiving.issuedAt }), to: known.to };
+    },
+    // Saved here first, with what it needs to finish, so nothing is lost if the computer stops right after.
+    "POST receive/claim": async ({ signature }, query, agent, session) => {
+      if (!receiving) throw new SafeError("Start again with the name and the transfer code");
+      const { codeKeys, wallet, issuedAt, boxKey, authKey, name, address } = receiving;
+      const kept = keep(receiving, session);
+      const mailbox = mailboxes.get(address);
+      createDesk(mailbox).save("relockFrom", { box: bytesToHex(codeKeys.boxSecret), vault: bytesToHex(codeKeys.vaultSecret) });
+      try {
+        await transfer.accept({ server: SERVER, name, authSecret: codeKeys.authSecret }, { wallet, boxKey, authKey, issuedAt, signature: text(signature, "The signature") });
+      } catch (error) {
+        forgetMailbox(address); lockMailbox(mailbox); mailboxes.delete(address);
+        throw error;
+      } finally { receiving = undefined; }
+      await takeOver(mailbox).catch(() => {}); // Goes on at the next unlock if the server can't be reached now.
+      return kept;
+    },
+
     "POST forget": ({ address }, query, agent) => {
       if (needed(agent).address !== address) throw new SafeError("Type the full address to remove it");
       forgetMailbox(address);

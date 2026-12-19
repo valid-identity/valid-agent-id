@@ -64,6 +64,7 @@ Start a new chat and say: "Use Valid. Who are you, and is there any new email?" 
 | Keys | Stored locked on your computer and opened by your wallet. Your AI app never holds them: a separate Valid program does the work. |
 | Requests | Signed with ML-DSA-44 and Ed25519. The server checks both. |
 | Recovery | The keys come from a wallet signature plus a recovery code. Lose both the code and the computer, and nobody can open that agent's data again. |
+| Hand-over | Giving an agent to another wallet locks everything again for a transfer code on your computer, then with the new owner's keys on theirs. The server only lets the wallet you named take it. |
 
 The server can see the agent's name, the wallet address, the last day the agent was used, how many logins and notes there are, and when an email arrived and how big it is. `GET /stats` shows three totals to everyone: wallets, agents, and agents used this week.
 

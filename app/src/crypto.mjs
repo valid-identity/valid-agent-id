@@ -47,6 +47,20 @@ export function keysFromSignature(signature, code) {
   };
 }
 
+// The public half that email is locked for, from the secret on the owner's computer.
+export const boxKeyOf = (boxSecret) => bytesToHex(hybrid.getPublicKey(boxSecret));
+
+// Keys for an agent on its way to another wallet, made from the transfer code alone. The old owner's computer
+// locks everything for them, and the new owner's computer opens it with the same code. The code has the same
+// 150 random bits as a recovery code, and goes from one person to the other, never through the server.
+export function keysFromTransferCode(code) {
+  const root = utf8ToBytes(`valid/v2/transfer/${cleanCode(code)}`);
+  const boxSecret = derive(root, undefined, "valid/v2/transfer/box");
+  const authSecret = derive(root, undefined, "valid/v2/transfer/auth");
+  const vaultSecret = derive(root, undefined, "valid/v2/transfer/vault");
+  return { boxSecret, authSecret, vaultSecret, boxKey: bytesToHex(hybrid.getPublicKey(boxSecret)), authKey: bytesToHex(signer.getPublicKey(authSecret)) };
+}
+
 // Locks the keys on the owner's computer. Made from the same wallet signature, which is never stored, so a
 // program that finds the locked keys can't open them.
 export const deviceKey = (signature) => derive(hexToBytes(signature.replace(/^0x/, "")), undefined, "valid/v2/device");
