@@ -2,13 +2,19 @@
   "name": "valid-agent-id",
   "version": "0.1.0",
   "mcpName": "io.github.valid-identity/valid",
-  "private": true,
+  "description": "An ID for your AI agent: its own email address, saved logins, 2FA codes and memory, owned by your wallet. MCP server for Claude, Codex and Cursor.",
+  "license": "MIT",
+  "homepage": "https://valididentity.pro",
+  "repository": { "type": "git", "url": "git+https://github.com/valid-identity/valid-agent-id.git", "directory": "app" },
+  "files": ["connector/", "src/"],
   "type": "module",
   "engines": {
     "node": ">=22.14"
   },
   "scripts": {
     "db": "npx wrangler@4.169.1 d1 execute DB --local --file schema.sql",
+    "db:live": "npx wrangler@4.169.1 d1 execute DB --env production --remote --file schema.sql",
+    "deploy": "npx wrangler@4.169.1 deploy --env production",
     "dev": "npx wrangler@4.169.1 dev --port 8799",
     "setup": "node scripts/setup.mjs",
     "send": "node scripts/send-test-email.mjs",

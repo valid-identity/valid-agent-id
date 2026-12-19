@@ -1,10 +1,14 @@
 // How an AI app gets one agent: a message that the owner pastes into it, or the same thing as MCP settings.
 // Each agent is an entry of its own, so a project can have just one of them.
 import { fileURLToPath } from "node:url";
+import { PUBLISHED } from "../src/place.mjs";
 import { CONNECT, HELLO } from "./jobs.mjs";
 
-// Runs from this folder for now. Once it is on npm, the command becomes npx with the package name.
-const commandFor = ({ address }) => ({ command: process.execPath, args: [fileURLToPath(new URL("./index.mjs", import.meta.url)), address] });
+// From npm, the AI app starts the same package with npx (npx keeps its copy in a cache that can be cleared, so
+// no path into it). From a copy of the repository, it starts this folder's program.
+const commandFor = ({ address }) => (PUBLISHED
+  ? { command: "npx", args: ["-y", "valid-agent-id", address] }
+  : { command: process.execPath, args: [fileURLToPath(new URL("./index.mjs", import.meta.url)), address] });
 const quoted = (part) => (/^[\w@./:\\-]+$/.test(part) ? part : JSON.stringify(part));
 
 export function connectFor(agent) {
