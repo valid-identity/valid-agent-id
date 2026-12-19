@@ -41,6 +41,10 @@ const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const CLAIM_WINDOW_MS = 5 * 60_000;
 const REQUEST_WINDOW_MS = 60_000;
 
+const WALLET = /^0x[0-9a-fA-F]{40}$/;
+const NOTE = /^[0-9a-f]{2,16384}$/;
+const MAX_PREVIEW = 16_384;
+const parse = (body) => { try { return JSON.parse(new TextDecoder().decode(body)) ?? {}; } catch { return {}; } };
 const json = (body, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 const objectKey = (mailbox, id) => `${mailbox}/${id}`;
 
@@ -132,12 +136,12 @@ async function authenticate(request, url, body, env) {
   const time = Number(request.headers.get("x-time"));
   const signature = request.headers.get("x-signature") ?? "";
   if (!name || name.length > 30 || !(Math.abs(Date.now() - time) <= REQUEST_WINDOW_MS)) return null;
-  const mailbox = await env.DB.prepare("SELECT name, auth_key, active_day, stopped_at FROM mailboxes WHERE name = ?").bind(name).first();
+  const mailbox = await env.DB.prepare("SELECT name, auth_key, active_day, stopped_at, transfer_to FROM mailboxes WHERE name = ?").bind(name).first();
   if (!mailbox) return null;
   if (!verifyRequest(mailbox.auth_key, signature, request.method, url.pathname + url.search, time, body)) return null;
   const today = dayOf(Date.now());
   if (mailbox.active_day !== today) await env.DB.prepare("UPDATE mailboxes SET active_day = ? WHERE name = ?").bind(today, name).run();
-  return { name: mailbox.name, stopped: mailbox.stopped_at !== null };
+  return { name: mailbox.name, stopped: mailbox.stopped_at !== null, handing: mailbox.transfer_to !== null };
 }
 
 // For everyone to see: only totals, never which wallet or agent.
@@ -263,6 +267,67 @@ async function deleteLocked(kind, mailbox, id, env) {
   return json({ id });
 }
 
+// A stored email locked again by the owner's computer, when the agent changes keys. Only an email that is
+// already here can be replaced, and only its sealed content and preview: when and from where it came stay.
+// The body is the preview in hex, a line break, then the content, so the signature of the request covers both.
+async function relockMessage(mailbox, id, body, env) {
+  const end = body.subarray(0, MAX_PREVIEW + 1).indexOf(10);
+  const preview = end > 0 ? new TextDecoder().decode(body.subarray(0, end)) : "";
+  const sealed = body.subarray(end + 1);
+  if (!sealed.length || !NOTE.test(preview)) return json({ error: "Invalid request" }, 400);
+  const result = await env.DB.prepare("UPDATE messages SET preview = ? WHERE mailbox = ? AND id = ?").bind(preview, mailbox, id).run();
+  if (!result.meta.changes) return json({ error: "Message not found" }, 404);
+  await env.MAIL.put(objectKey(mailbox, id), sealed);
+  return json({ id });
+}
+
+// Handing an agent to another wallet, in two steps. The owner's program switches the agent to keys made from a
+// transfer code and names the wallet that may take it. The program of that wallet then takes it with keys of its
+// own, signed by the wallet. Until then the old wallet can take it back the same way. Email that arrives in
+// between is locked for the transfer code, so nothing is lost.
+async function transfer(mailbox, action, request, body, env) {
+  const row = await env.DB.prepare("SELECT wallet, transfer_to, transfer_at, transfer_note, transfer_ready FROM mailboxes WHERE name = ?").bind(mailbox).first();
+  if (request.method === "GET" && !action) return json(row.transfer_to ? { to: row.transfer_to, since: row.transfer_at, note: row.transfer_note, ready: row.transfer_ready === 1 } : { to: null });
+  if (request.method !== "POST") return json({ error: "Not found" }, 404);
+  const input = parse(body);
+  if (action === "start") {
+    const { to, boxKey, authKey, note } = input;
+    if (!WALLET.test(to ?? "") || !BOX_KEY.test(boxKey ?? "") || !AUTH_KEY.test(authKey ?? "") || !NOTE.test(note ?? "")) return json({ error: "Invalid request" }, 400);
+    if (to.toLowerCase() === row.wallet) return json({ error: "That is the wallet that owns this agent now" }, 400);
+    try { seal(new Uint8Array(1), boxKey, "test"); } catch { return json({ error: "Invalid request" }, 400); }
+    if (await env.DB.prepare("SELECT 1 FROM own_addresses WHERE mailbox = ?").bind(mailbox).first()) return json({ error: "Remove the address on your own domain first. It belongs to your wallet" }, 409);
+    const result = await env.DB.prepare("UPDATE mailboxes SET box_key = ?, auth_key = ?, transfer_to = ?, transfer_at = ?, transfer_note = ?, transfer_ready = 0 WHERE name = ? AND transfer_to IS NULL")
+      .bind(boxKey, authKey, to.toLowerCase(), Date.now(), note, mailbox).run();
+    return result.meta.changes ? json({ to: to.toLowerCase() }) : json({ error: "This agent is already being handed over" }, 409);
+  }
+  // Said by the old owner's program once it locked everything again. Before that nobody can take the agent,
+  // because what is still locked with the old keys would be lost.
+  if (action === "ready") {
+    const result = await env.DB.prepare("UPDATE mailboxes SET transfer_ready = 1 WHERE name = ? AND transfer_to IS NOT NULL").bind(mailbox).run();
+    return result.meta.changes ? json({ ready: true }) : json({ error: "This agent is not being handed over" }, 409);
+  }
+  if (action === "accept") {
+    const { wallet, boxKey, authKey, issuedAt, signature } = input;
+    if (!WALLET.test(wallet ?? "") || !BOX_KEY.test(boxKey ?? "") || !AUTH_KEY.test(authKey ?? "") || typeof signature !== "string") return json({ error: "Invalid request" }, 400);
+    if (!Number.isInteger(issuedAt) || Math.abs(Date.now() - issuedAt) > CLAIM_WINDOW_MS) return json({ error: "Signature expired" }, 400);
+    const message = claimMessage({ domain: env.MAIL_DOMAIN, name: mailbox, boxKey, authKey, issuedAt });
+    if (!(await verifyMessage({ address: wallet, message, signature }).catch(() => false))) return json({ error: "Wallet signature does not match" }, 401);
+    try { seal(new Uint8Array(1), boxKey, "test"); } catch { return json({ error: "Invalid request" }, 400); }
+    const taker = wallet.toLowerCase();
+    if (!row.transfer_to) return json({ error: "This agent is not being handed over" }, 409);
+    if (row.transfer_ready !== 1) return json({ error: "The old owner's computer is still locking everything for the hand-over. Try again in a few minutes" }, 409);
+    if (taker !== row.transfer_to && taker !== row.wallet) return json({ error: "This agent is being handed to another wallet" }, 403);
+    // The new wallet needs room for one more agent. The old wallet taking it back always has room, and stays as it was.
+    const result = await env.DB.prepare(
+      `UPDATE mailboxes SET wallet = ?1, box_key = ?2, auth_key = ?3, transfer_to = NULL, transfer_at = NULL, transfer_note = NULL, stopped_at = CASE WHEN wallet = ?1 THEN stopped_at END
+       WHERE name = ?4 AND transfer_to IS NOT NULL AND transfer_ready = 1 AND (wallet = ?1 OR (SELECT COUNT(*) FROM mailboxes WHERE wallet = ?1) < ${ALLOWANCE})`,
+    ).bind(taker, boxKey, authKey, mailbox).run();
+    if (!result.meta.changes) return json({ error: "This wallet has no room for another agent. Buy a pack on the Valid page first" }, 409);
+    return json({ address: `${mailbox}@${env.MAIL_DOMAIN}`, wallet: taker });
+  }
+  return json({ error: "Not found" }, 404);
+}
+
 const registered = (name, env) => env.DB.prepare(
   `SELECT wallet, agent_id, stopped_at, no_id, EXISTS (SELECT 1 FROM sponsorships WHERE mailbox = name) AS started
    FROM mailboxes LEFT JOIN identities ON mailbox = name WHERE name = ?`,
@@ -368,11 +433,12 @@ export default {
     if (url.pathname === "/account" || url.pathname.startsWith("/account/")) return account(request, url, env);
     const open = request.method === "POST" && { "/claim": claim, "/payments": recordPayment }[url.pathname]; // Without an address of one's own.
     const [, kind, id, ...rest] = url.pathname.split("/");
-    const own = (kind === "address" && !rest.length) || (["identity", "seal"].includes(kind) && id === undefined);
+    const own = (kind === "address" && !rest.length) || (["identity", "seal"].includes(kind) && id === undefined) || (kind === "transfer" && [undefined, "start", "ready", "accept"].includes(id) && !rest.length);
     if (!open && !own && (!["messages", "replies", ...Object.keys(LOCKED)].includes(kind) || rest.length || (id !== undefined && !UUID.test(id)))) return json({ error: "Not found" }, 404);
     const length = request.headers.get("content-length");
     if (request.body && length === null) return json({ error: "Length is missing" }, 411);
-    if (Number(length) > MAX_BODY_BYTES) return json({ error: "Request is too large" }, 413);
+    const relocking = kind === "messages" && request.method === "PUT";
+    if (Number(length) > (relocking ? MAX_EMAIL_BYTES + 64 * 1024 : MAX_BODY_BYTES)) return json({ error: "Request is too large" }, 413);
     if (open) return open(request, env);
 
     const body = new Uint8Array(await request.arrayBuffer());
@@ -380,13 +446,18 @@ export default {
     if (!agent) return json({ error: "Not allowed" }, 401);
     const mailbox = agent.name;
     // The owner's page still sees why. Nothing else works until the wallet has room for it again.
-    if (agent.stopped && !(kind === "identity" && request.method === "GET")) return json({ error: STOPPED, stopped: true }, 403);
+    // A hand-over still works, so an agent of a full wallet can go to one with room. While it runs, nothing but the
+    // owner's program has the transfer code, and it needs to read and lock again what is stored.
+    const relock = agent.handing && ["messages", ...Object.keys(LOCKED)].includes(kind) && ["GET", "PUT"].includes(request.method);
+    if (agent.stopped && !(kind === "identity" && request.method === "GET") && kind !== "transfer" && !relock) return json({ error: STOPPED, stopped: true }, 403);
 
     if (kind === "identity") return identity(mailbox, request, url, body, env);
     if (kind === "seal") return sealRoute(mailbox, request, body, env);
+    if (kind === "transfer") return transfer(mailbox, id, request, body, env);
     if (own) return ownAddress(mailbox, id, body, request, env);
     if (kind === "messages" && request.method === "GET") return id ? readMessage(mailbox, id, env) : listMessages(mailbox, url.searchParams, env);
     if (kind === "messages" && request.method === "DELETE" && id) return deleteMessage(mailbox, id, env);
+    if (relocking && id) return relockMessage(mailbox, id, body, env);
     if (kind === "replies" && request.method === "PUT" && id) return sendReply(mailbox, id, body, env);
     if (Object.hasOwn(LOCKED, kind)) {
       if (request.method === "GET" && !id) return listLocked(kind, mailbox, env);

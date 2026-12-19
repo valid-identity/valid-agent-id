@@ -139,6 +139,9 @@ export function createDesk(mailbox) {
       writeAbout({ server, name, address, job, since });
     },
     locked: () => isLocked(mailbox),
+    // A hand-over to another wallet, on either side. In the locked settings, because they hold keys.
+    saved: (key) => mailbox.settings?.[key],
+    save: (key, value) => change({ [key]: value }),
     // A connector that still runs after its address was removed here must stop too.
     paused: () => !here() || Boolean(mailbox.settings?.paused),
     pause: (paused) => change({ paused }),

@@ -207,6 +207,7 @@ function setup(all) {
   const view = el("div.view");
   const input = el("input", { id: "name", maxLength: 30, autocomplete: "off", spellcheck: false, placeholder: "nova", oninput: draw });
   const code = el("input", { id: "code", autocomplete: "off", spellcheck: false, placeholder: "xxxxx-xxxxx-xxxxx-xxxxx-xxxxx-xxxxx" });
+  const handed = el("input", { id: "handed", autocomplete: "off", spellcheck: false, placeholder: "xxxxx-xxxxx-xxxxx-xxxxx-xxxxx-xxxxx" });
   const slug = () => input.value.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
   const go = (...children) => { note.textContent = ""; view.replaceChildren(...children.flat()); view.querySelector("h1").focus(); scrollTo(0, 0); };
 
@@ -240,6 +241,21 @@ function setup(all) {
           named();
           if (!code.value.trim()) { code.focus(); throw new Error("Enter the recovery code"); }
           access(code.value.trim());
+        })),
+      el("details", {}, el("summary", {}, "Receive an agent from another wallet"),
+        el("p.small", {}, "Type the agent's name above and the transfer code the old owner gave you. The email, logins and memory come with it, and you get a recovery code of your own."),
+        el("label", { htmlFor: "handed" }, "Transfer code"), handed,
+        button("Receive", async () => {
+          named();
+          if (!handed.value.trim()) { handed.focus(); throw new Error("Enter the transfer code"); }
+          const name = slug();
+          note.textContent = "Opening the agent with the transfer code.";
+          const { claim: message } = await api("receive/keys", { name, wallet: owner.wallet, signature: owner.signature, code: handed.value.trim() });
+          note.textContent = `Sign once more to take ${name}@${domain} with your wallet.`;
+          const signature = await owner.sign(message);
+          note.textContent = `Locking everything of ${shown(name)} with your keys. This can take a minute.`;
+          look((await api("receive/claim", { signature })).address);
+          await showCode(shown(name));
         })));
     input.focus();
   }
@@ -306,10 +322,10 @@ async function showCode(name) {
     })));
   app.querySelector("h1").focus(); scrollTo(0, 0);
 }
-const codeBox = (code, name) => [el("p.secret", {}, code), el("div.files", {},
+const codeBox = (code, name, kind = "recovery code", about = "You need this code and your wallet. Keep it private.") => [el("p.secret", {}, code), el("div.files", {},
   button("Copy", () => navigator.clipboard.writeText(code), "line"),
   button("Save as a file", async () => {
-    const link = el("a", { href: URL.createObjectURL(new Blob([`Valid recovery code for ${name}\n\n${code}\n\nYou need this code and your wallet. Keep it private.\n`])), download: `valid-recovery-code-${name}.txt` });
+    const link = el("a", { href: URL.createObjectURL(new Blob([`Valid ${kind} for ${name}\n\n${code}\n\n${about}\n`])), download: `valid-${kind.replace(/ /g, "-")}-${name}.txt` });
     link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
   }, "line"))];
 
@@ -643,6 +659,7 @@ function desk(state, all) {
   app.replaceChildren(el("div.desk", {},
     el("aside", {}, brand(), others, el("div.card", {}, canvas), says, stop, work, chainId,
       recovery,
+      handOff(state),
       el("details", {}, el("summary", {}, "Remove from this computer"), el("p", {}, "The email, logins and memory stay stored and locked. Your wallet and the recovery code bring them back. Save the code first."),
         el("label", { htmlFor: "gone" }, "Type the address to remove it"), typed, button("Remove", async () => { await api("forget", { address: typed.value.trim() }); look(""); await begin(); }, "line")),
       // The website shows this page with sample agents, where nothing is locked.
@@ -656,12 +673,66 @@ function desk(state, all) {
   api("seal").then(drawSeal, () => {}); // The page works without it.
 }
 
+// ---------- Handing an agent to another wallet
+
+// The old owner names the wallet. Everything is locked again for a new transfer code, which goes to the new owner.
+function handOff(state) {
+  const name = shown(state.name);
+  const to = el("input", { id: "to", autocomplete: "off", spellcheck: false, placeholder: "0x…" });
+  return el("details", {}, el("summary", {}, "Give to another wallet"),
+    el("p", {}, `${name}, the email, logins and memory go to another wallet, for a teammate or a buyer. You get a transfer code to give them. ${name} stops working for you right away.`),
+    el("label", { htmlFor: "to" }, "The new owner's wallet"), to,
+    button("Hand over", async () => {
+      if (!confirm(`Hand ${state.address} to ${to.value.trim()}? ${name} stops working for you now.`)) return;
+      await api("transfer/start", { to: to.value.trim() });
+      await begin();
+    }, "line"));
+}
+
+// What the old owner sees until the agent is gone from this computer.
+async function handedOver(state, all) {
+  const name = shown(state.name);
+  const { to, ready, agentId, registry, chain, from } = state.handover;
+  const say = el("p", { role: "status" });
+  const others = all.agents.filter(({ address }) => address !== state.address);
+  const leave = el("div.files.next", {},
+    others.length > 0 && el("button.line", { type: "button", onclick: () => { look(others[0].address); begin(); } }, "Your other agents"),
+    button("Remove from this computer", async () => { await api("forget", { address: state.address }); look(""); await begin(); }, "line"));
+  if (!ready) {
+    return app.replaceChildren(el("main.code", {}, brand(), el("h1", { tabIndex: -1 }, `Handing ${name} over.`),
+      el("p.lead", {}, `Everything of ${name} is being locked for a transfer code. If this stopped halfway, go on from here. Nothing is lost.`),
+      el("div.files.next", {}, button("Go on", async () => { await api("transfer/start", {}); await begin(); }))));
+  }
+  const { code } = await api("transfer/code");
+  const tokenPart = agentId === null ? [] : [
+    el("h2", {}, "Move the ID token"),
+    el("p", {}, `${name}'s ID on Robinhood Chain (number ${agentId}) is a token in your wallet. Move it to the new owner with one transaction. Only the network fee in ETH is paid.`),
+    walletButtons(`Move ID ${agentId}`, async (provider) => {
+      const [wallet] = await askWallet(provider, "eth_requestAccounts");
+      if (wallet.toLowerCase() !== from) throw new Error(`Use the wallet that has the ID: ${from.slice(0, 6)}…${from.slice(-4)}`);
+      say.textContent = "Confirm the move in your wallet.";
+      const data = `0x23b872dd${word(from.slice(2))}${word(to.slice(2))}${word(BigInt(agentId).toString(16))}`; // transferFrom(from, to, id)
+      const tx = await onRobinhood(provider, chain).then(() => provider.request({ method: "eth_sendTransaction", params: [{ from: wallet, to: registry, data }] }))
+        .catch((error) => { say.textContent = ""; throw new Error(error?.code === 4001 ? "You canceled it in the wallet. Nothing was sent" : "The wallet could not send it. Check that it has a little ETH on Robinhood Chain for the network fee"); });
+      say.replaceChildren("Sent. The token moves once Robinhood Chain confirms. ", el("a", { href: `https://robinhoodchain.blockscout.com/tx/${tx}`, target: "_blank", rel: "noopener noreferrer" }, "See the transaction"));
+    }), say];
+  app.replaceChildren(el("main.code", {}, brand(),
+    el("h1", { tabIndex: -1 }, "Give this code to the new owner."),
+    el("p.lead", {}, `${name} goes to ${to.slice(0, 6)}…${to.slice(-4)}. The new owner opens Valid, chooses “Receive an agent from another wallet”, and types ${state.address} and this code. Send it privately: with this code, that wallet can take ${name}.`),
+    ...codeBox(code, state.name, "transfer code", `The new owner chooses "Receive an agent from another wallet" in Valid and types ${state.address} and this code. Keep it private.`),
+    el("p", {}, "Changed your mind? Until they take it, you can take it back the same way, with this wallet and the code."),
+    ...tokenPart,
+    el("p", {}, `Once they have the code, remove ${name} from this computer. It can't work here anymore.`), leave));
+  app.querySelector("h1").focus();
+}
+
 async function begin() {
   const state = await api("state");
   names = state.steps;
   const agent = state.agents.find(({ address }) => address === current) ?? state.agents[0];
   if (!agent) return state.locked ? locked(state) : setup(state);
   look(agent.address);
+  if (agent.handover) return handedOver(agent, state);
   desk(agent, state);
 }
 

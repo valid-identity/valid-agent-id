@@ -1003,3 +1003,78 @@ test("without the Valid wallet key nothing is sealed or asked on the chain", asy
   await sealHour(env, Date.now());
   assert.deepEqual(await (await nova.call("GET", "/seal")).json(), { on: false, sealed: null });
 });
+
+test("an agent is handed to another wallet: new keys, only that wallet can take it, email in between is kept", async () => {
+  const { claim, receive, request, db, env, packFor } = world();
+  const owner = privateKeyToAccount(generatePrivateKey());
+  const buyer = privateKeyToAccount(generatePrivateKey());
+  const stranger = privateKeyToAccount(generatePrivateKey());
+  const nova = await claim("nova", { account: owner });
+  assert.equal(nova.status, 201);
+  await receive("nova", {});
+  const as = (keys) => async (method, path, value, raw) => {
+    const part = raw ?? (value && bytes(JSON.stringify(value)));
+    const time = Date.now();
+    return request(path, { method, body: part, headers: { "x-mailbox": "nova", "x-time": String(time), "x-signature": signRequest(keys.authSecret, method, path, time, part), ...(part && { "content-length": String(part.length) }) } });
+  };
+  const handover = keysFromSignature("0x00", newRecoveryCode());
+  const old = nova.call;
+  const start = { to: buyer.address, boxKey: handover.boxKey, authKey: handover.authKey, note: "ab" };
+  assert.equal((await old("POST", "/transfer/start", { ...start, to: owner.address })).status, 400); // Not to itself.
+  assert.equal((await old("POST", "/transfer/start", start)).status, 200);
+  assert.equal((await old("GET", "/messages")).status, 401, "the old keys stop working");
+  const withCode = as(handover);
+  assert.equal((await withCode("POST", "/transfer/start", start)).status, 409, "one hand-over at a time");
+  assert.deepEqual(await (await withCode("GET", "/transfer")).json(), { to: buyer.address.toLowerCase(), since: db.prepare("SELECT transfer_at FROM mailboxes").get().transfer_at, note: "ab", ready: false });
+
+  // The owner's program locks the stored email again for the transfer code.
+  const [{ id }] = (await (await withCode("GET", "/messages")).json()).messages;
+  const relocked = new Uint8Array([...bytes("abcd\n"), 1, 2, 3]);
+  assert.equal((await withCode("PUT", `/messages/${id}`, null, relocked)).status, 200);
+  assert.equal((await withCode("PUT", `/messages/${crypto.randomUUID()}`, null, relocked)).status, 404);
+  assert.equal((await withCode("PUT", `/messages/${id}`, null, bytes("not hex\nx"))).status, 400);
+  const read = await withCode("GET", `/messages/${id}`);
+  assert.deepEqual([read.headers.get("x-preview"), [...new Uint8Array(await read.arrayBuffer())]], ["abcd", [1, 2, 3]]);
+  await receive("nova", {}); // Arrives during the hand-over, locked for the transfer code.
+  db.prepare("UPDATE mailboxes SET stopped_at = 1").run(); // A stopped agent can still be locked again and handed over.
+  assert.equal((await withCode("GET", "/messages")).status, 200);
+
+  const accept = async (account) => {
+    const keys = keysFromSignature(await account.signMessage({ message: "y" }), newRecoveryCode());
+    const body = { boxKey: keys.boxKey, authKey: keys.authKey, issuedAt: Date.now() };
+    const signature = await account.signMessage({ message: claimMessage({ domain: env.MAIL_DOMAIN, name: "nova", ...body }) });
+    return { response: await withCode("POST", "/transfer/accept", { ...body, wallet: account.address, signature }), keys };
+  };
+  assert.equal((await accept(buyer)).response.status, 409, "not before everything is locked again");
+  assert.equal((await withCode("POST", "/transfer/ready", {})).status, 200);
+  assert.equal((await accept(stranger)).response.status, 403);
+  await claim("bobby", { account: buyer }); // The buyer's free agent is taken.
+  assert.equal((await accept(buyer)).response.status, 409, "no room for one more");
+  packFor(buyer);
+  const forged = await accept(buyer);
+  assert.equal(forged.response.status, 200);
+  assert.equal(db.prepare("SELECT wallet FROM mailboxes WHERE name = 'nova'").get().wallet, buyer.address.toLowerCase());
+  assert.equal((await withCode("GET", "/messages")).status, 401, "the transfer code stops working");
+  const mine = as(forged.keys);
+  assert.equal((await (await mine("GET", "/messages")).json()).messages.length, 2);
+  assert.deepEqual(await (await mine("GET", "/transfer")).json(), { to: null });
+  assert.equal((await mine("POST", "/transfer/accept", {})).status, 400);
+});
+
+test("until the new wallet takes it, the old wallet can take the agent back, also when it is stopped", async () => {
+  const { claim, request, db, env } = world();
+  const owner = privateKeyToAccount(generatePrivateKey());
+  const nova = await claim("nova", { account: owner });
+  db.prepare("UPDATE mailboxes SET stopped_at = 1").run();
+  const handover = keysFromSignature("0x01", newRecoveryCode());
+  assert.equal((await nova.call("POST", "/transfer/start", { to: privateKeyToAccount(generatePrivateKey()).address, boxKey: handover.boxKey, authKey: handover.authKey, note: "00" })).status, 200);
+  db.prepare("UPDATE mailboxes SET transfer_ready = 1").run();
+  const keys = keysFromSignature(await owner.signMessage({ message: "z" }), newRecoveryCode());
+  const body = { boxKey: keys.boxKey, authKey: keys.authKey, issuedAt: Date.now() };
+  const signature = await owner.signMessage({ message: claimMessage({ domain: env.MAIL_DOMAIN, name: "nova", ...body }) });
+  const part = bytes(JSON.stringify({ ...body, wallet: owner.address, signature }));
+  const time = Date.now();
+  const response = await request("/transfer/accept", { method: "POST", body: part, headers: { "x-mailbox": "nova", "x-time": String(time), "x-signature": signRequest(handover.authSecret, "POST", "/transfer/accept", time, part), "content-length": String(part.length) } });
+  assert.equal(response.status, 200);
+  assert.deepEqual({ ...db.prepare("SELECT wallet, transfer_to, stopped_at FROM mailboxes").get() }, { wallet: owner.address.toLowerCase(), transfer_to: null, stopped_at: 1 }); // Still stopped: the wallet is as full as before.
+});

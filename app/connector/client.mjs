@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import MiniSearch from "minisearch";
 import PostalMime, { decodeWords } from "postal-mime";
-import { hexToBytes, lock, open, signRequest, unlock } from "../src/crypto.mjs";
+import { bytesToHex, hexToBytes, lock, open, seal as sealFor, signRequest, unlock } from "../src/crypto.mjs";
 import { footer, replySubject } from "../src/reply.mjs";
 import { openAttachment, part, textFromHtml } from "./attachment.mjs";
 import { owner, SafeError } from "./browser.mjs";
@@ -330,3 +330,56 @@ export async function recall(mailbox, { search = "", limit = NOTES_SHOWN } = {})
 
 // Only the owner does this, on their page. So no website or email can talk an agent into it.
 export const deleteNote = async (mailbox, id) => { await call(mailbox, `/notes/${id}`, "DELETE"); return { deleted: id }; };
+
+// ---------- Handing the agent to another wallet
+
+// When the agent changes keys, every stored email, login and note is opened with the old keys and locked again
+// with the new ones. "mailbox" signs in with the keys the server has now. A part that already opens with the new
+// keys is left alone, so a run that broke off simply starts again. Returns how many parts it locked again and how
+// many it could open with neither key.
+export async function relockAll(mailbox, from, to) {
+  const opens = (task) => { try { task(); return true; } catch { return false; } };
+  const done = { locked: 0, unreadable: 0 };
+  for (const box of ["", "sent"]) {
+    for (let before; ; ) {
+      const query = new URLSearchParams({ ...(box && { box }), ...(before && { before }) }).toString();
+      const { messages, next } = await (await call(mailbox, `/messages${query && `?${query}`}`)).json();
+      for (const { id, preview } of messages) {
+        if (opens(() => open(hexToBytes(preview), to.boxSecret, `${id}/preview`))) continue;
+        try {
+          const sealed = new Uint8Array(await (await call(mailbox, `/messages/${id}`)).arrayBuffer());
+          const view = sealFor(open(hexToBytes(preview), from.boxSecret, `${id}/preview`), to.boxKey, `${id}/preview`);
+          const raw = sealFor(open(sealed, from.boxSecret, `${id}/raw`), to.boxKey, `${id}/raw`);
+          const head = new TextEncoder().encode(`${bytesToHex(view)}\n`);
+          const body = new Uint8Array(head.length + raw.length);
+          body.set(head); body.set(raw, head.length);
+          await call(mailbox, `/messages/${id}`, "PUT", body);
+          done.locked += 1;
+        } catch (error) {
+          if (error instanceof SafeError) throw error; // The server, not the email: try again later.
+          done.unreadable += 1;
+        }
+      }
+      if (!(before = next)) break;
+    }
+  }
+  for (const [kind, part] of [["logins", "login"], ["notes", "note"]]) {
+    const { [kind]: rows } = await (await call(mailbox, `/${kind}`)).json();
+    for (const { id, sealed } of rows) {
+      const locked = hexToBytes(sealed);
+      if (opens(() => unlock(locked, to.vaultSecret, `${id}/${part}`))) continue;
+      let plain;
+      try { plain = unlock(locked, from.vaultSecret, `${id}/${part}`); } catch { done.unreadable += 1; continue; }
+      await call(mailbox, `/${kind}/${id}`, "PUT", lock(plain, to.vaultSecret, `${id}/${part}`));
+      done.locked += 1;
+    }
+  }
+  return done;
+}
+
+export const transfer = {
+  read: async (mailbox) => (await call(mailbox, "/transfer")).json(),
+  start: (mailbox, body) => call(mailbox, "/transfer/start", "POST", json(body)),
+  ready: (mailbox) => call(mailbox, "/transfer/ready", "POST", json({})),
+  accept: async (mailbox, body) => (await call(mailbox, "/transfer/accept", "POST", json(body))).json(),
+};
