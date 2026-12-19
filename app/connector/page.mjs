@@ -11,7 +11,7 @@ import { connectFor } from "./connect.mjs";
 import { SafeError } from "./browser.mjs";
 import { addLogin, deleteEmails, deleteLogin, deleteNote, downloadAttachment, identity, isMine, listEmails, listLogins, MAX_NOTE, ownAddress, readEmail, recall, remember, seal } from "./client.mjs";
 import { createDesk, forgetMailbox, listAgents, lockedMailbox, lockMailbox, saveMailbox, unfinishedPayment, unlockMailbox } from "./home.mjs";
-import { today } from "./today.mjs";
+import { arrivedToday, today } from "./today.mjs";
 import { AREAS, cleanJob, LEVELS, ROLES, STEPS, SWITCHES } from "./jobs.mjs";
 
 const MAX_BODY = 64 * 1024;
@@ -40,7 +40,7 @@ const text = (value, name, max = 1000) => { if (typeof value !== "string" || !va
 // All agents of this computer, locked until their owner signs. The page and the AI apps share these.
 export const allAgents = () => new Map(listAgents().map((address) => [address, lockedMailbox(address)]));
 
-export async function startPage({ mailboxes = allAgents(), onUnlock = () => {} } = {}) {
+export async function startPage({ mailboxes = allAgents(), onUnlock = () => {}, waitingFor = () => 0 } = {}) {
   // Who signed with their wallet, and which agents that opened for them. The pass below keeps websites out, but a
   // program on this computer could find it. So without a signature the page shows and does nothing for an agent.
   const sessions = new Map();
@@ -153,7 +153,12 @@ export async function startPage({ mailboxes = allAgents(), onUnlock = () => {} }
     "POST notes/add": ({ text: note }, query, agent) => remember(needed(agent), text(note, "The note", MAX_NOTE), "owner"),
     "POST notes/delete": ({ id }, query, agent) => deleteNote(needed(agent), text(id, "The note")),
     "GET activity": (body, query, agent) => createDesk(needed(agent)).activity(),
-    "GET today": (body, query, agent) => today(createDesk(needed(agent)).activity(Infinity)),
+    "GET today": async (body, query, agent) => {
+      const mailbox = needed(agent);
+      // The server only knows when an email came in, so this count costs it nothing to say. Without it the rest still shows.
+      const arrived = await arrivedToday((before) => listEmails(mailbox, { before, limit: 50 })).catch(() => undefined);
+      return { ...today(createDesk(mailbox).activity(Infinity)), ...(arrived === undefined ? {} : { arrived }), waiting: waitingFor(mailbox) };
+    },
     "POST job": ({ job }, query, agent) => { const clean = jobIn(job); createDesk(needed(agent)).setJob(clean); return { job: clean }; },
     "POST pause": ({ paused }, query, agent) => { createDesk(needed(agent)).pause(paused === true); return { paused: paused === true }; },
     "POST forget": ({ address }, query, agent) => {

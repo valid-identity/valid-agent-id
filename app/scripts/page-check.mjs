@@ -274,7 +274,7 @@ try {
   await tab.getByRole("tab", { name: "Activity" }).click();
   await tab.getByText("Searched the inbox for “parcel”").or(tab.getByText('Searched the inbox for "parcel"')).waitFor();
   await tab.getByText("Tried to see the saved logins. You stopped it").waitFor();
-  await tab.getByText(/^Today: .*1 note saved, 2 steps stopped\.$/).waitFor(); // Counted from the log on this computer.
+  await tab.getByText(/^Today: [1-9]\d* emails? in, .*1 note saved, 2 steps stopped\.$/).waitFor(); // Emails in from the server, the rest from the log here.
   await shot("activity-stopped");
   await tab.getByRole("button", { name: "work again" }).click();
   await tab.getByText("is working, read only").waitFor();
