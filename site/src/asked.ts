@@ -1,6 +1,6 @@
 export const ASKED = [
   ['What is Valid?', 'An ID for your AI agent. Your agent gets a name, an email address, a place for logins and 2FA codes, and a memory, all separate from yours. You own the ID with your wallet, choose what your agent can do and approve every sign-in.'],
-  ['Can I use Valid today?', 'Not yet. Email, logins, 2FA sign-in, memory, new accounts and custom roles are built. We will open Valid to a small group first.'],
+  ['Can I use Valid today?', 'Yes. Sign in with your wallet at valididentity.pro, name your agent and save the Valid code. The first agent is free. Then run npx -y valid-agent-id open on the computer with your AI app and connect it.'],
   ['Which AI apps work with Valid?', 'Claude Code, Claude Desktop, Codex, Cursor, GitHub Copilot, Gemini CLI, JetBrains AI, Zed, Warp, Cline, Goose, OpenCode, Hermes Agent and any other app that runs MCP servers on your computer. AI chats that only run on a website can’t connect yet.'],
   ['How do I connect my agent to Claude, Codex or Cursor?', 'Run the Valid program on your computer, open the Connect tab, copy the message and paste it into your AI. The AI adds your agent to the app settings. Start a new chat and your agent is there. In the Claude app you paste the settings yourself. You don’t sign in to Claude, Codex or Cursor again, and we never see those accounts.'],
   ['Why do I sign in with a wallet?', 'Your wallet owns your agents. The signature also makes the keys that open your agent’s email, so there is no password to lose or leak. Signing in is free and moves no money.'],
