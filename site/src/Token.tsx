@@ -6,6 +6,7 @@ const checks = (ca: string) => [
   ['Blockscout', `https://robinhoodchain.blockscout.com/token/${ca}`],
   ['GeckoTerminal', `https://www.geckoterminal.com/robinhood/tokens/${ca}`],
   ['DEX Screener', `https://dexscreener.com/robinhood/${ca}`],
+  ['Pons', `https://ponsfamily.com/launchpad/${ca}`],
 ]
 
 function useCopy(text: string) {
@@ -20,7 +21,7 @@ export function CaLine() {
   if (!TOKEN_CA) return null
   return (
     <p className="ca-line">
-      <button type="button" onClick={copy} aria-label={`Copy the full $${TICKER} address`}><b>${TICKER}</b> CA <code>{shortCa(TOKEN_CA)}</code></button>
+      <button type="button" onClick={copy} aria-label={`Copy the full $${TICKER} address ${TOKEN_CA}`}><b>${TICKER}</b> CA <code>{shortCa(TOKEN_CA)}</code></button>
       <span role="status" aria-live="polite">{copied ? 'Copied' : <a href="/token/">All links</a>}</span>
     </p>
   )
@@ -36,7 +37,7 @@ export default function Token() {
   return (
     <section className="first token"><div className="wrap narrow">
       <p className="ca-full"><code>{TOKEN_CA}</code><button type="button" className="btn quiet" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button></p>
-      <p>This is the only address of ${TICKER}. Any other {TICKER} ticker on Robinhood Chain isn’t ours.</p>
+      <p>This is the only address of ${TICKER}, launched on Pons. The same address is in the bio of <a href={X_URL} target="_blank" rel="noreferrer">@validforagents</a> and in the README on GitHub. Any other {TICKER} ticker on Robinhood Chain isn’t ours.</p>
       <ul className="token-links">{checks(TOKEN_CA).map(([name, href]) => <li key={name}><a href={href} target="_blank" rel="noreferrer">{name}</a></li>)}</ul>
     </div></section>
   )

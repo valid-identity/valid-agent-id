@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { toAgent, X_URL } from './agent.ts'
+import { shortCa, TICKER, toAgent, TOKEN_CA, X_URL } from './agent.ts'
 import Card from './Card.tsx'
 import { CaLine } from './Token.tsx'
 import jobs from './jobs.json'
@@ -109,7 +109,9 @@ export default function Home() {
             <h3>More free agents for holders.</h3>
             <p>Hold the Valid token in the wallet you sign in with. Valid reads the balance on Robinhood Chain, so there is nothing to stake or send. Packs add on top.</p>
             <table className="known"><tbody>{FOR_HOLDERS.map(([a, b]) => <tr key={a}><th scope="row">{a}</th><td>{b}</td></tr>)}</tbody></table>
-            <p className="not-out">The token isn’t out yet. The address will be posted only on this site and on <a href={X_URL} target="_blank" rel="noreferrer"><img src="/logos/x.svg" alt="" width="14" height="14" /> @validforagents</a>. A token posted anywhere before that isn’t ours.</p>
+            {TOKEN_CA
+              ? <p className="not-out">The only ${TICKER} address is <a href="/token/"><code>{shortCa(TOKEN_CA)}</code></a>, the same as on <a href={X_URL} target="_blank" rel="noreferrer"><img src="/logos/x.svg" alt="" width="14" height="14" /> @validforagents</a>. Any other {TICKER} token isn’t ours.</p>
+              : <p className="not-out">The token isn’t out yet. The address will be posted only on this site and on <a href={X_URL} target="_blank" rel="noreferrer"><img src="/logos/x.svg" alt="" width="14" height="14" /> @validforagents</a>. A token posted anywhere before that isn’t ours.</p>}
           </div>
           <p className="more"><a href="/docs/#robinhood">How Valid uses Robinhood Chain</a></p>
         </div>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { REPO_URL } from './agent.ts'
+import { REPO_URL, TOKEN_CA } from './agent.ts'
 import { describe } from './access.ts'
 import jobs from './jobs.json'
 
@@ -149,7 +149,7 @@ export default function Docs() {
         <ul className="list">
           <li>One agent per wallet is free.</li>
           <li>More agents come in packs, paid once from your wallet in USDG on Robinhood Chain: 1 agent for 3 USDG, 5 agents for 10 USDG, 10 agents for 15 USDG.</li>
-          <li>Holders of the Valid token get more agents free: 2 for 1,000,000, 5 for 5,000,000 and 10 for 10,000,000, the last two with replies from your own domain. Valid reads the balance of the wallet on Robinhood Chain. The token isn’t out yet.</li>
+          <li>Holders of the Valid token get more agents free: 2 for 1,000,000, 5 for 5,000,000 and 10 for 10,000,000, the last two with replies from your own domain. Valid reads the balance of the wallet on Robinhood Chain. {TOKEN_CA ? <>The address is on <a href="/token/">the token page</a>.</> : 'The token isn’t out yet.'}</li>
           <li>Receiving email at a domain of your own is free. Replying from it will be 12 USDG a year per domain, for all your agents on it, and is not available yet.</li>
           <li>Every agent gets an ID on Robinhood Chain and the hourly seal, both paid by Valid. See <a href="#robinhood">Robinhood Chain</a>.</li>
         </ul>
