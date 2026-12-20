@@ -194,7 +194,7 @@ async function stats(env) {
     payments: paid.reduce((n, row) => n + row.count, 0), earnedUsdg: earned(paid, env),
     days,
   };
-  return Response.json(totals, { headers: { "cache-control": "public, max-age=300", "access-control-allow-origin": "*" } });
+  return Response.json(totals, { headers: { "cache-control": "public, max-age=60", "access-control-allow-origin": "*" } });
 }
 
 async function listMessages(mailbox, query, env) {
