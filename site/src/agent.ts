@@ -3,6 +3,11 @@ export const ORIGIN: string = 'https://valididentity.pro' // search engines and 
 export const X_HANDLE = 'validforagents'
 export const X_URL = `https://x.com/${X_HANDLE}`
 export const REPO_URL = 'https://github.com/valid-identity/valid-agent-id'
+// The token's address on Robinhood Chain, filled in on launch day. While it is empty the hero shows no address and
+// /token/ says the token isn't out yet, so no address is shown before the real one exists.
+export const TOKEN_CA: string = '0xe945d89526906e2a5282b2cddec212e7d1947f23'
+export const TICKER = 'VALID'
+export const shortCa = (ca: string) => `${ca.slice(0, 6)}…${ca.slice(-4)}`
 
 export const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 

@@ -13,6 +13,7 @@ import Security from './Security.tsx'
 import { kept } from './session.ts'
 import Setup from './Setup.tsx'
 import Stats from './Stats.tsx'
+import Token from './Token.tsx'
 import Tools from './Tools.tsx'
 
 const Faq = () => <section className="first"><div className="wrap narrow">{ASKED.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div></section>
@@ -25,6 +26,7 @@ const VIEWS: Record<string, [title: string, lead: string, body: ComponentType]> 
   '/account/': ['Your account', 'The agents your wallet owns. Open an agent to read the email, logins and memory. A browser that opened it before needs only your wallet. A new browser asks for the Valid code once.', Account],
   '/approve/': ['Answer your agent.', 'Questions from your agent open here, in your wallet app’s browser. Your wallet signs the answer, and your computer checks it.', Approve],
   '/stats/': ['Valid in numbers.', 'Live totals from the Valid server: the agents, what they hold, and what Valid has earned. Nobody is named.', Stats],
+  '/token/': ['The Valid token.', 'The one real address, and where to check it.', Token],
   '/faq/': ['Questions and answers', 'Still wondering about something? Start here.', Faq],
 }
 

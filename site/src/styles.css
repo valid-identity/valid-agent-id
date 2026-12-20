@@ -286,3 +286,12 @@ fieldset{border:0;margin:0 0 24px;padding:0}legend{padding:0;margin-bottom:8px;f
 .holders>p{max-width:40rem;color:var(--mute);margin:0 0 18px}
 .holders .not-out{margin:18px 0 0;color:var(--text);font-size:15px}
 .holders .not-out a{display:inline-flex;align-items:center;gap:6px;color:var(--lit);white-space:nowrap;vertical-align:bottom}.holders .not-out img{display:inline-block;filter:invert(1)} /* The black mark in white, on the dark ground. */
+/* The token address: one short copyable line in the hero, the full one on /token/. Empty until launch. */
+.ca-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:0 0 18px}
+.ca-line button{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:1.5px solid var(--hero-ink);background:var(--hero-field);color:var(--hero-ink);font:500 14px var(--mono);cursor:pointer}
+.ca-line button:focus-visible{outline:3px solid var(--deep);outline-offset:3px}.ca-line code{font:inherit}
+.ca-line span{font:500 14px var(--mono);color:var(--hero-ink)}.ca-line a{color:var(--hero-ink)}
+.token .ca-full{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 16px;background:var(--panel);border:1px solid var(--line)}
+.token .ca-full code{flex:1 1 20rem;font:600 15px/1.6 var(--mono);color:var(--lit);overflow-wrap:anywhere}
+.token .token-links{display:flex;flex-wrap:wrap;gap:10px 22px;padding:0;list-style:none}.token .token-links a{color:var(--lit)}
+.token p a{color:var(--lit)}.token .ca-full{margin-bottom:18px}
