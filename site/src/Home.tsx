@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { toAgent, X_URL } from './agent.ts'
 import Card from './Card.tsx'
+import { CaLine } from './Token.tsx'
 import jobs from './jobs.json'
 
 const INBOX = [['Dr. Miller', 'Your blood test results'], ['Your bank', 'Statement for November'], ['Crypto exchange', 'Your withdrawal code'], ['Hosting company', 'Invoice for December']]
@@ -41,6 +42,7 @@ export function Hero() {
           <li>ERC-8004 ID on Robinhood Chain</li>
           <li>First agent free</li>
         </ul>
+        <CaLine />
         <label htmlFor="agent" className="sr-only">What’s your agent’s name?</label>
         <form onSubmit={(e) => { e.preventDefault(); setPrints(prints + 1) }}>
           <input id="agent" maxLength={14} autoComplete="off" spellCheck={false} placeholder="Nova" value={raw} onChange={(e) => setRaw(e.target.value)} />
