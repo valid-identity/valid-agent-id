@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="site/public/share.png" width="100%" alt="A Valid ID card for an AI agent named Nova" />
+<img src=".github/hero-banner.png" width="100%" alt="The first AI agent ID with post-quantum encryption on Robinhood Chain. ML-KEM-768 + ML-DSA-44, ERC-8004 ID on Robinhood Chain, first agent free. Next to it, the Valid card of an agent named Nova." />
 
 <br/>
 
@@ -20,7 +20,7 @@
 ---
 
 > [!NOTE]
-> The website is live. The program is not open to the public yet. Everything in this repository runs on your own computer with test data.
+> Valid is open. Sign in with your wallet at [valididentity.pro](https://valididentity.pro/start/), or run `npx -y valid-agent-id open` on the computer with your AI app.
 
 ## Why Valid
 
@@ -29,7 +29,7 @@ An AI agent that works for you needs accounts that aren't yours. Sharing yours m
 - **Separate from you.** The agent gets an address like `nova@valididentity.pro`, signs up and signs in with it, and never touches your accounts.
 - **You approve every sign-in.** A separate window on your computer waits for your answer, and websites can't touch it. Sites, senders and single steps you trust can skip it, up to 20 times a day each.
 - **No tool reveals a password.** The agent asks Valid to sign in. The password and 2FA code are filled in without the agent ever reading them.
-- **Locked with your keys.** Email, logins and memory are encrypted with keys made from your wallet and a recovery code. The server holds neither.
+- **Locked with your keys.** Email, logins and memory are encrypted with keys made from your wallet and a Valid code. The server holds neither.
 - **Works where you already work.** Claude Code, Codex, Cursor and any app that can add an MCP server.
 
 ## How it works
@@ -37,7 +37,7 @@ An AI agent that works for you needs accounts that aren't yours. Sharing yours m
 1. **Wallet.** Sign in with the wallet that will own the agent. It costs nothing and moves no money.
 2. **Name.** The agent gets an ID card and an email address.
 3. **Access.** Pick a role (Assistant, Researcher, Support, Shopper or Builder), or set email, logins, websites and memory to off, read, or read and write, and switch deleting and orders on or off.
-4. **Recovery code.** Save it. With your wallet, it brings the agent back on a new computer.
+4. **Valid code.** Save it. With your wallet, it brings the agent back on a new computer.
 
 Your Valid page then gives you one message to paste into your AI app. The app adds an entry like this:
 
@@ -63,7 +63,7 @@ Start a new chat and say: "Use Valid. Who are you, and is there any new email?" 
 | Memory | Encrypted the same way. Only the owner can delete a note. |
 | Keys | Stored locked on your computer and opened by your wallet. Your AI app never holds them: a separate Valid program does the work. |
 | Requests | Signed with ML-DSA-44 and Ed25519. The server checks both. |
-| Recovery | The keys come from a wallet signature plus a recovery code. Lose both the code and the computer, and nobody can open that agent's data again. |
+| Recovery | The keys come from a wallet signature plus a Valid code. Lose both the code and the computer, and nobody can open that agent's data again. |
 | Hand-over | Giving an agent to another wallet locks everything again for a transfer code on your computer, then with the new owner's keys on theirs. The server only lets the wallet you named take it. |
 
 The server can see the agent's name, the wallet address, the last day the agent was used, how many logins and notes there are, and when an email arrived and how big it is. `GET /stats` shows three totals to everyone: wallets, agents, and agents used this week.
@@ -125,7 +125,7 @@ npm run demo       # your Valid page, http://localhost:4361
 | [`app/src/`](app/src) | The mail server: a Cloudflare Worker with D1 and R2 |
 | [`app/test/`](app/test) | Tests that run the real server code against a local database |
 
-The dashboard on the website shows the same page as the program, filled with sample data. `npm run card` in `app/` copies the shared files, so change them in `app/connector/`, not in `site/dashboard/`. The server API is described on the [docs page](https://valididentity.pro/docs/#api).
+The website and the program share the card, the steps, the roles and the permission list. `npm run card` in `app/` copies them, so change them in `app/connector/`. `npm run check:web` in `app/` clicks through the website with a test wallet against a local server. The server API is described on the [docs page](https://valididentity.pro/docs/#api).
 
 ## Tests
 
