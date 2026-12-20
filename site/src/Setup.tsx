@@ -1,102 +1,66 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toAgent } from './agent.ts'
 import Card from './Card.tsx'
 import jobs from './jobs.json'
-import { CODE, create } from './sample.ts'
-import type { Custom, Level } from './sample.ts'
+import { chosen, goTo, opened } from './nav.ts'
+import Onboard from './Onboard.tsx'
+import { accountOf, forget, kept, said, startSession, type Session } from './session.ts'
+import { MAIL_DOMAIN, SERVER, type Keys } from './vault.ts'
+import WalletPick from './WalletPick.tsx'
+import type { Wallet } from './wallet.ts'
 
-const CUSTOM = 'Custom role'
-const LEVELS: [Level, string][] = [['off', 'Off'], ['read', 'Read'], ['write', 'Read & write']]
-type Role = Custom & { id: string }
-const READY: Role[] = Object.entries(jobs.roles).map(([id, { title, access, delete: del, orders }]) => ({ id, title, access: access as Record<string, Level>, delete: del, orders }))
-
-// The real setup, played on the page. Nothing here opens a wallet, and only this tab remembers the agent.
+// Sign in. The wallet comes first. A wallet that already owns agents goes on to its account, a new one names its first agent.
+// "?new" adds another agent to a wallet that has some.
 export default function Setup() {
-  const [at, setAt] = useState(0)
-  const [raw, setRaw] = useState('')
-  const [role, setRole] = useState(READY[0])
-  const [prints, setPrints] = useState(0)
-  const box = useRef<HTMLDivElement>(null)
+  const [session, setSession] = useState<Session | null>(null)
+  const [ready, setReady] = useState(false) // Known once the browser looked at its kept session and the account.
+  const [busy, setBusy] = useState('')
+  const [problem, setProblem] = useState('')
+  const [wallet, setWallet] = useState<Wallet | null>(chosen.wallet)
   const title = useRef<HTMLHeadingElement>(null)
-  const agent = useMemo(() => ({ ...toAgent(raw), job: role.title }), [raw, role.title])
+  const adding = () => new URLSearchParams(location.search).has('new')
+  const [gone, setGone] = useState(false)
+  useEffect(() => setGone(new URLSearchParams(location.search).has('disconnected')), [])
+  const pick = (w: Wallet) => { chosen.wallet = w; setWallet(w) }
 
-  const go = (step: number) => {
-    setAt(step)
-    requestAnimationFrame(() => {
-      title.current?.focus({ preventScroll: true })
-      if (box.current!.getBoundingClientRect().top < 0) box.current!.scrollIntoView() // The step before could be much longer.
-    })
+  // A wallet with agents belongs on its account page, unless it came here to add one.
+  async function arrive(now: Session) {
+    const account = await accountOf(now)
+    if (account.agents.length && !adding()) return goTo('/account/')
+    setSession(now)
   }
-  const finish = () => {
-    create(agent, role.id === 'custom' ? { title: role.title, access: role.access, delete: role.delete, orders: role.orders } : role.id)
-    location.assign('/dashboard/')
-  }
-  const change = (next: Partial<Custom>) => {
-    const access = next.access ?? role.access
-    setRole({ id: 'custom', title: role.id === 'custom' ? role.title : CUSTOM, access, delete: next.delete ?? role.delete, orders: (next.orders ?? role.orders) && access.websites === 'write' })
-  }
-  const setLevel = (area: string, level: Level) => change({ access: { ...role.access, [area]: level } })
+  useEffect(() => {
+    const now = kept()
+    if (!now) return setReady(true)
+    arrive(now).catch((e) => { if (e.status === 401) forget(); else setProblem(e.message) }).finally(() => setReady(true))
+  }, [])
 
-  const views = [
-    <>
-      <h1 ref={title} tabIndex={-1}>Sign in with your wallet.</h1>
-      <p>Your wallet owns your agents. Signing in is free and moves no money.</p>
-      <button className="btn" onClick={() => go(1)}>Sign in</button>
-      <p className="small">This is a preview. No wallet opens and nothing is saved.</p>
-    </>,
-    <form onSubmit={(e) => { e.preventDefault(); go(2) }}>
-      <h1 ref={title} tabIndex={-1}>Name your agent.</h1>
-      <p>The name goes on your agent’s card and in the email address.</p>
-      <label htmlFor="name">Agent name</label>
-      <input id="name" maxLength={14} autoComplete="off" spellCheck={false} placeholder="Nova" value={raw} onChange={(e) => setRaw(e.target.value)} />
-      <button className="btn">Continue</button>
-    </form>,
-    <>
-      <h1 ref={title} tabIndex={-1}>Choose what {agent.name} can do.</h1>
-      <p>Pick a role, or set the access yourself. You can change it anytime.</p>
-      <fieldset className="pick">
-        <legend>Role</legend>
-        {[...READY, { ...role, id: 'custom', title: role.id === 'custom' ? role.title : CUSTOM }].map((r) => <label key={r.id}><input type="radio" name="role" checked={role.id === r.id} onChange={() => setRole(r)} /><span>{r.id === 'custom' ? 'Custom' : r.title}</span></label>)}
-      </fieldset>
-      {role.id === 'custom' && <><label htmlFor="role">Role name</label><input id="role" maxLength={24} autoComplete="off" value={role.title} onChange={(e) => setRole({ ...role, title: e.target.value })} /></>}
-      <p className="small">{role.id === 'custom' ? 'Your own mix.' : jobs.roles[role.id as keyof typeof jobs.roles].about} You approve every reply, sign-in and website change.</p>
-      {jobs.areas.map(({ id, title, read, write }) => {
-        const level = role.access[id]
-        return (
-          <fieldset className="grid" key={id}>
-            <legend>{title}</legend>
-            <div className="levels">
-              {LEVELS.map(([value, name]) => <label key={value}><input type="radio" name={`area-${id}`} checked={level === value} onChange={() => setLevel(id, value)} /><span>{name}</span></label>)}
-            </div>
-            <p className="small">{level === 'off' ? 'The agent has no access.' : level === 'read' ? read : `${read} ${write}`}</p>
-          </fieldset>
-        )
-      })}
-      <fieldset className="access">
-        <legend>Switches</legend>
-        {jobs.switches.map(({ id, title, about }) => {
-          const blocked = id === 'orders' && role.access.websites !== 'write'
-          const on = id === 'delete' ? role.delete : role.orders
-          return <label key={id}><input type="checkbox" checked={on} disabled={blocked} onChange={(e) => change({ [id]: e.target.checked })} /><b>{title}</b><span>{about}</span></label>
-        })}
-      </fieldset>
-      <button className="btn" onClick={() => { setPrints(prints + 1); go(3) }}>Create {agent.name}</button>
-    </>,
-    <>
-      <h1 ref={title} tabIndex={-1}>Save your recovery code.</h1>
-      <p>On a new computer, this code and your wallet bring {agent.name} back. This one is a sample.</p>
-      <p className="secret">{CODE}</p>
-      <button className="btn" onClick={finish}>I saved it. Open the dashboard</button>
-    </>,
-  ]
+  async function signInWith(w: Wallet) {
+    pick(w)
+    setProblem('')
+    setBusy(`Sign the message in ${w.name}. It proves the wallet is yours and moves no money.`)
+    try { await arrive(await startSession(w)) } catch (e) { setProblem(said(e)) } finally { setBusy('') }
+  }
+  const done = (keys: Keys) => { opened.set(keys.name, keys); goTo('/account/') }
 
+  if (!SERVER) return (
+    <div className="setup"><div className="now">
+      <h1>Valid isn’t open yet.</h1>
+      <p>Signing in with your wallet works once the Valid server is online.</p>
+    </div></div>
+  )
+  if (session) return <Onboard session={session} wallet={wallet} setWallet={pick} onDone={done} onBack={adding() ? () => goTo('/account/') : undefined} />
   return (
-    <div className="setup" ref={box}>
+    <div className="setup">
       <div className="now">
-        <ol aria-label="Steps">{jobs.steps.map((step, i) => <li key={step.title} className={i < at ? 'done' : undefined}><button aria-current={i === at ? 'step' : undefined} onClick={() => go(i)}>{step.title}</button></li>)}</ol>
-        {views[at]}
+        <ol aria-label="Steps">{jobs.steps.map((step, i) => <li key={step.title}><span aria-current={i === 0 ? 'step' : undefined}>{step.title}</span></li>)}</ol>
+        <h1 ref={title} tabIndex={-1}>Sign in with your wallet.</h1>
+        <p>Your wallet owns your agents. You sign one message to prove the wallet is yours. It is free and moves no money.</p>
+        {gone && <p className="note" role="status">You disconnected Valid in your wallet, so you are signed out and this browser forgot your agents. Sign in again. Opening an agent then asks for its Valid code once.</p>}
+        {ready ? <WalletPick busy={!!busy} onPick={signInWith} /> : <p className="note" role="status">Looking for your session.</p>}
+        <p className="note" role="status" aria-live="polite">{busy || problem}</p>
       </div>
-      <Card agent={agent} prints={prints} foot={at > 2 ? '0 logins   owner: you' : 'not issued yet'} />
+      <Card agent={{ ...toAgent(''), email: `nova@${MAIL_DOMAIN}` }} prints={0} foot="not issued yet" />
     </div>
   )
 }

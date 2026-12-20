@@ -38,7 +38,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: site/package-lock.json
+          cache-dependency-path: |
+            site/package-lock.json
+            app/package-lock.json
+      # The site runs the program's own code (crypto, the phone page), so the program's packages are needed too.
+      - run: npm ci --ignore-scripts
+        working-directory: app
       - run: npm ci
       - run: npm run build
       - run: npm test

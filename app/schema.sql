@@ -76,6 +76,14 @@ CREATE TABLE IF NOT EXISTS notes (
   sealed BLOB NOT NULL,
   PRIMARY KEY (mailbox, id)
 );
+-- The role and ticked permissions, locked like a login. One row per agent, so the website and the owner's computers agree.
+CREATE TABLE IF NOT EXISTS settings (
+  mailbox TEXT NOT NULL REFERENCES mailboxes(name),
+  id TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  sealed BLOB NOT NULL,
+  PRIMARY KEY (mailbox, id)
+);
 -- The agent's ID number in the ERC-8004 registry on Robinhood Chain, once the owner's wallet made one.
 CREATE TABLE IF NOT EXISTS identities (
   mailbox TEXT PRIMARY KEY REFERENCES mailboxes(name),

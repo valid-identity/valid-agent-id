@@ -16,7 +16,8 @@ const KNOWN = [
   ['Your agent’s name and your wallet address', 'We can see both. We need them to know who owns what.'],
   ['When an email arrived and how big it is', 'We can see this, but not who sent it.'],
   ['The last day your agent was used', 'We can see this. We use it only to count active agents.'],
-  ['The keys that open all this', 'Stored on your computer only, locked with your wallet. We never get them.'],
+  ['The keys that open all this', 'Made from one wallet signature and your Valid code. Stored on your computer, locked with your wallet. We never get them.'],
+  ['Reading email on this website', 'Your browser makes the same keys from the same signature and code the first time, then keeps them locked with your wallet signature, like the Valid program does on your computer. After that your wallet alone opens the agent in that browser, and a new browser asks for the code once. “Sign out and forget this browser” removes the copy. Only sign that message on valididentity.pro or on the page the Valid program opened.'],
   ['What your agent did', 'Kept on your computer only. You can read it on your Valid page. We get one fingerprint of the list for the hourly seal, which says nothing without your keys.'],
 ]
 

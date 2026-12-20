@@ -14,11 +14,12 @@ const signer = combineSigners(32, expandSeedXof(shake256), ml_dsa44, ecSigner(ed
 
 const derive = (secret, salt, info) => hkdf(sha256, secret, salt, utf8ToBytes(info), 32);
 
-// The mailbox keys come from two things: a wallet signature and the recovery code. Both stay on
+// The mailbox keys come from two things: a wallet signature and the Valid code. Both stay on
 // the owner's device. The code is there because a wallet key can be worked out by a future quantum
-// computer, and because a signature can be phished. Alone, neither of the two opens anything.
+// computer, and because a signature can be phished. Alone, neither of the two opens anything. The website and the
+// owner's program ask for the same words, so both make the same keys.
 export const unlockMessage = (domain) =>
-  `Unlock my agent mailbox on ${domain}.\n\nThis signature opens your stored email and logins. Only sign it on the page that the Valid program opened on your own computer. Never on a website.`;
+  `Unlock my agent mailbox on ${domain}.\n\nThis signature opens your stored email and logins. Only sign it on ${domain} or on the page that the Valid program opened on your own computer. Never on any other website.`;
 
 export const claimMessage = ({ domain, name, boxKey, authKey, issuedAt }) =>
   `Claim ${name}@${domain}\n\nMail key: ${bytesToHex(sha256(hexToBytes(boxKey)))}\nAccess key: ${bytesToHex(sha256(hexToBytes(authKey)))}\nTime: ${issuedAt}`;
@@ -29,7 +30,7 @@ const CODE_LENGTH = 30;
 export const newRecoveryCode = () => [...randomBytes(CODE_LENGTH)].map((byte) => LETTERS[byte % 32]).join("").match(/.{1,5}/g).join("-");
 const cleanCode = (code) => {
   const letters = String(code).toLowerCase().replace(/[\s-]/g, "");
-  if (letters.length !== CODE_LENGTH || [...letters].some((letter) => !LETTERS.includes(letter))) throw new Error("This is not a recovery code");
+  if (letters.length !== CODE_LENGTH || [...letters].some((letter) => !LETTERS.includes(letter))) throw new Error("This is not a Valid code");
   return letters;
 };
 
@@ -52,7 +53,7 @@ export const boxKeyOf = (boxSecret) => bytesToHex(hybrid.getPublicKey(boxSecret)
 
 // Keys for an agent on its way to another wallet, made from the transfer code alone. The old owner's computer
 // locks everything for them, and the new owner's computer opens it with the same code. The code has the same
-// 150 random bits as a recovery code, and goes from one person to the other, never through the server.
+// 150 random bits as a Valid code, and goes from one person to the other, never through the server.
 export function keysFromTransferCode(code) {
   const root = utf8ToBytes(`valid/v2/transfer/${cleanCode(code)}`);
   const boxSecret = derive(root, undefined, "valid/v2/transfer/box");

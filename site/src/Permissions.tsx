@@ -4,7 +4,7 @@ import SignIn from './SignIn.tsx'
 
 const ROLES = [
   ...Object.values(jobs.roles).map((r) => [r.title, r.about, describe(r)]),
-  ['Custom', 'You name the role.', 'You set email, logins, websites and memory to off, read, or read and write, and switch delete and orders on or off.'],
+  ['Custom', 'You name the role.', 'You switch each permission on yourself, like the permission list of an API token.'],
 ]
 
 const ASKS = [

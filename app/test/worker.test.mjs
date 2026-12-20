@@ -27,7 +27,7 @@ function world(vars = {}) {
   const sent = [];
   const env = {
     MAIL_DOMAIN: "mail.test", SERVER_SECRET: "test", DAILY_REPLIES_TOTAL: 90, CLAIMS_PER_DAY: 1000, DB: { prepare },
-    MAIL: { put: async (k, v) => files.set(k, v), get: async (k) => (files.has(k) ? { body: files.get(k) } : null), delete: async (k) => files.delete(k) },
+    MAIL: { put: async (k, v) => files.set(k, v), get: async (k) => (files.has(k) ? { body: files.get(k) } : null), delete: async (k) => { [k].flat().forEach((key) => files.delete(key)); } },
     EMAIL: { send: async (mail) => sent.push(mail) }, ...vars,
   };
   const request = (path, options) => worker.fetch(new Request(`http://x${path}`, options), env);
@@ -429,23 +429,79 @@ test("notes belong to one agent, and a full memory refuses new ones but keeps th
   assert.equal((await nova.call("PUT", `/notes/${crypto.randomUUID()}`, "one more")).status, 200);
 });
 
+test("an agent has one locked settings record, which only it can read", async () => {
+  const { claim } = world();
+  const [nova, other] = [await claim("nova"), await claim("other")];
+  const id = "00000000-0000-4000-8000-000000000000";
+  assert.equal((await nova.call("PUT", `/settings/${id}`, "locked role")).status, 200);
+  assert.equal((await nova.call("PUT", `/settings/${crypto.randomUUID()}`, "a second one")).status, 409);
+  assert.equal((await nova.call("PUT", `/settings/${id}`, "changed role")).status, 200);
+  assert.equal((await (await nova.call("GET", "/settings")).json()).settings.length, 1);
+  assert.deepEqual((await (await other.call("GET", "/settings")).json()).settings, []);
+  assert.equal((await other.call("DELETE", `/settings/${id}`)).status, 404);
+});
+
+test("the website may call the agent API from the owner's browser, and still needs the agent's signature", async () => {
+  const site = "https://site.test";
+  const { claim, request } = world({ SITE_ORIGIN: site });
+  const nova = await claim("nova");
+  const asked = (origin) => request("/messages", { method: "OPTIONS", headers: { origin, "access-control-request-method": "GET" } });
+  const ok = await asked(site);
+  assert.equal(ok.status, 204);
+  assert.equal(ok.headers.get("access-control-allow-origin"), site);
+  assert.match(ok.headers.get("access-control-allow-headers"), /x-signature/);
+  const evil = await asked("https://evil.example");
+  assert.deepEqual([evil.status, evil.headers.get("access-control-allow-origin")], [403, null]);
+  // Without the agent's keys the website gets nothing, only a refusal it can read.
+  const unsigned = await request("/messages", { headers: { origin: site, "x-mailbox": "nova", "x-time": String(Date.now()), "x-signature": "00" } });
+  assert.deepEqual([unsigned.status, unsigned.headers.get("access-control-allow-origin")], [401, site]);
+  // Another site's page can't read answers in the browser, and the agent's own calls work as before.
+  assert.equal((await request("/messages", { headers: { origin: "https://evil.example" } })).headers.get("access-control-allow-origin"), null);
+  assert.equal((await nova.call("GET", "/messages")).status, 200);
+  // The account page keeps its own, narrower headers.
+  assert.equal((await request("/account", { method: "OPTIONS", headers: { origin: site } })).headers.get("access-control-allow-headers"), "authorization, content-type");
+});
+
 test("the public numbers count wallets, agents and who was used this week, and name nobody", async () => {
   const { db, claim, request, packFor } = world();
   const stats = async () => (await request("/stats")).json();
-  assert.deepEqual(await stats(), { wallets: 0, agents: 0, activeThisWeek: 0 });
+  const pick = ({ wallets, agents, activeThisWeek }) => ({ wallets, agents, activeThisWeek });
+  const { days, ...empty } = await stats();
+  assert.deepEqual(empty, { wallets: 0, agents: 0, activeThisWeek: 0, withEmail: 0, emails: 0, withLogins: 0, logins: 0, withMemory: 0, notes: 0, chainIds: 0, seals: 0, payments: 0, earnedUsdg: 0 });
+  assert.equal(days.list.length, 30);
+  assert.equal(days.list.at(-1).date, new Date().toISOString().slice(0, 10));
   const account = privateKeyToAccount(generatePrivateKey());
   packFor(account);
   const nova = await claim("nova", { account });
   await claim("emma", { account });
   const mason = await claim("mason");
-  assert.deepEqual(await stats(), { wallets: 2, agents: 3, activeThisWeek: 0 }); // Made, but not used yet.
+  assert.deepEqual(pick(await stats()), { wallets: 2, agents: 3, activeThisWeek: 0 }); // Made, but not used yet.
   for (const agent of [nova, nova, mason]) await agent.call("GET", "/notes");
-  assert.deepEqual(await stats(), { wallets: 2, agents: 3, activeThisWeek: 2 });
+  assert.deepEqual(pick(await stats()), { wallets: 2, agents: 3, activeThisWeek: 2 });
   db.exec("UPDATE mailboxes SET active_day = active_day - 7 WHERE name = 'mason'");
-  assert.deepEqual(await stats(), { wallets: 2, agents: 3, activeThisWeek: 1 });
+  assert.deepEqual(pick(await stats()), { wallets: 2, agents: 3, activeThisWeek: 1 });
   const time = Date.now();
   assert.equal((await request("/notes", { headers: { "x-mailbox": "mason", "x-time": String(time), "x-signature": "00" } })).status, 401);
   assert.deepEqual((await stats()).activeThisWeek, 1); // A stranger cannot raise the number.
+});
+
+test("the public numbers add up what agents hold and what was paid, as totals only", async () => {
+  const { db, claim, request } = world();
+  const stats = async () => (await request("/stats")).json();
+  await claim("nova");
+  await claim("emma");
+  db.exec(`INSERT INTO messages (id, mailbox, received_at, size, preview, sent, sender) VALUES ('m1', 'nova', 1, 10, 'x', 0, ''), ('m2', 'nova', 2, 10, 'x', 0, ''), ('m3', 'emma', 3, 10, 'x', 1, '')`);
+  db.exec(`INSERT INTO payments (tx, wallet, kind, agents, paid_at) VALUES ('0x1', 'w', 'agent', 5, 1), ('0x2', 'w', 'agent', 1, 1), ('0x3', 'w', 'agent', 1, 1)`);
+  const now = await stats();
+  assert.deepEqual([now.withEmail, now.emails], [1, 2]); // A reply that was sent is not an email that arrived.
+  assert.deepEqual([now.payments, now.earnedUsdg], [3, 16]); // 10 for five agents, 3 and 3 for one each.
+  assert.equal(JSON.stringify(now).includes("nova"), false);
+  // Day by day: both agents were made today, emma long ago is counted before the 30 days.
+  assert.deepEqual([now.days.agentsBefore, now.days.list.at(-1).agents], [0, 2]);
+  db.exec("UPDATE mailboxes SET created_at = 1000 WHERE name = 'emma'");
+  db.exec(`UPDATE messages SET received_at = ${Date.now()} WHERE id IN ('m1', 'm2')`);
+  const later = await stats();
+  assert.deepEqual([later.days.agentsBefore, later.days.list.at(-1).agents, later.days.list.at(-1).emails], [1, 1, 2]);
 });
 
 // A real entry in the ERC-8004 agent registry on Robinhood Chain: Stockpit, agent 26989, read from the public node on 2026-12-18.
@@ -562,6 +618,51 @@ test("the website account: a wallet signature shows that wallet's agents and cou
   assert.equal((await view(token, "https://evil.example")).headers.get("access-control-allow-origin"), null);
   assert.equal((await request("/account", { method: "OPTIONS", headers: { origin: "https://evil.example" } })).status, 403);
   assert.equal((await request("/account", { method: "OPTIONS", headers: { origin: site } })).status, 204);
+});
+
+test("letting an agent go needs a fresh signature from the wallet that owns it, deletes what it holds, and keeps the name", async () => {
+  const { letGoMessage } = await import("../src/account.mjs");
+  const site = "https://valididentity.pro";
+  const { db, env, claim, receive, request } = world({ SITE_ORIGIN: site });
+  const owner = privateKeyToAccount(generatePrivateKey());
+  const nova = await claim("nova", { account: owner });
+  assert.equal(nova.status, 201);
+  await receive("nova", {});
+  await nova.call("PUT", `/notes/${crypto.randomUUID()}`, "locked");
+  db.prepare("INSERT INTO identities VALUES ('nova', '27014', '0x01', 0)").run();
+  const [mail] = await nova.inbox();
+  assert.ok(await env.MAIL.get(`nova/${mail.id}`));
+
+  const letGo = async (account, { name = "nova", signed = name, issuedAt = Date.now() } = {}) => {
+    const signature = await account.signMessage({ message: letGoMessage({ domain: "mail.test", name: signed, issuedAt }) });
+    const text = JSON.stringify({ name, issuedAt, signature });
+    return request("/account/let-go", { method: "POST", body: text, headers: { origin: site, "content-length": String(text.length) } });
+  };
+  // Another wallet, a signature for another name, or an old one changes nothing.
+  assert.equal((await letGo(privateKeyToAccount(generatePrivateKey()))).status, 401);
+  assert.equal((await letGo(owner, { signed: "other" })).status, 401);
+  assert.equal((await letGo(owner, { issuedAt: Date.now() - 10 * 60_000 })).status, 400);
+  assert.equal((await nova.call("GET", "/notes")).status, 200);
+
+  const gone = await letGo(owner);
+  assert.equal(gone.status, 200);
+  assert.equal(gone.headers.get("access-control-allow-origin"), site);
+  // Nothing opens it, no email arrives, and nothing it held is left. The public ID stays.
+  assert.equal((await nova.call("GET", "/notes")).status, 401);
+  assert.equal(await receive("nova", {}), "Address not found");
+  assert.equal(await env.MAIL.get(`nova/${mail.id}`), null);
+  assert.deepEqual(["messages", "notes"].map((t) => db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE mailbox = 'nova'`).get().n), [0, 0]);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM identities").get().n, 1);
+  assert.equal((await request("/agents/nova.json")).status, 410);
+  assert.equal((await letGo(owner)).status, 404);
+
+  // The place on the wallet is free again, but the name is never given out again.
+  const again = await claim("nova", { account: owner });
+  assert.equal(again.status, 409);
+  assert.match(again.answer.error, /let go/);
+  assert.equal((await claim("nova-two", { account: owner })).status, 201);
+  const totals = await (await request("/stats")).json();
+  assert.deepEqual([totals.agents, totals.wallets, totals.days.list.at(-1).agents], [1, 1, 1]);
 });
 
 test("the amount says what was bought, so a domain year that costs the same as a pack is not sold", async () => {

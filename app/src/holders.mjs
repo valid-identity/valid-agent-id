@@ -75,7 +75,7 @@ export async function dailyCheck(env, now = Date.now()) {
   if (!holdersOn(env)) return;
   const { results } = await env.DB.prepare(
     `SELECT m.wallet FROM mailboxes m LEFT JOIN holdings h ON h.wallet = m.wallet
-     WHERE COALESCE(h.checked_at, 0) < ?2 OR h.short_since IS NOT NULL
+     WHERE m.wallet <> '' AND (COALESCE(h.checked_at, 0) < ?2 OR h.short_since IS NOT NULL)
      GROUP BY m.wallet
      HAVING COUNT(*) > ?1 + COALESCE((SELECT SUM(agents) FROM payments p WHERE p.wallet = m.wallet AND kind = 'agent'), 0)
      ORDER BY MAX(COALESCE(h.checked_at, 0)) LIMIT ?3`,

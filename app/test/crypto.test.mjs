@@ -8,7 +8,7 @@ const owner = keysFromSignature("0x" + "11".repeat(65), code);
 const stranger = keysFromSignature("0x" + "22".repeat(65), code);
 const secret = new TextEncoder().encode("invoice 12.40");
 
-test("the same wallet signature and recovery code open what was sealed, however the code is typed", () => {
+test("the same wallet signature and Valid code open what was sealed, however the code is typed", () => {
   const again = keysFromSignature("0x" + "11".repeat(65), code.toUpperCase().replaceAll("-", " "));
   assert.deepEqual(open(seal(secret, owner.boxKey, "a"), again.boxSecret, "a"), secret);
 });
@@ -19,7 +19,7 @@ test("the wallet signature alone opens nothing", () => {
   const other = keysFromSignature("0x" + "11".repeat(65), newRecoveryCode());
   assert.throws(() => open(seal(secret, owner.boxKey, "a"), other.boxSecret, "a"));
   assert.notEqual(other.authKey, owner.authKey);
-  for (const wrong of ["", "abc", code.slice(1), code.replace(/^./, "!")]) assert.throws(() => keysFromSignature("0x" + "11".repeat(65), wrong), /recovery code/);
+  for (const wrong of ["", "abc", code.slice(1), code.replace(/^./, "!")]) assert.throws(() => keysFromSignature("0x" + "11".repeat(65), wrong), /Valid code/);
   assert.match(code, /^([a-z0-9]{5}-){5}[a-z0-9]{5}$/);
 });
 test("the seal has a post-quantum and a classic part, and both are needed", () => {

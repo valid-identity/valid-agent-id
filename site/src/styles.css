@@ -26,14 +26,14 @@ button,input,textarea{font:inherit;color:inherit}
 .field{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
 header{display:flex;align-items:center;padding:22px 0}
 .brand{display:flex;align-items:center;gap:11px;min-height:44px;color:inherit;text-decoration:none;font:650 1.45rem var(--head);letter-spacing:-.02em}.brand img{width:36px;height:36px}
-nav{margin-left:auto;display:flex;gap:30px}nav a{display:flex;align-items:center;min-height:44px;color:inherit;text-decoration:none;font:500 14px var(--mono)}nav a:hover,nav [aria-current]{text-decoration:underline;text-underline-offset:6px}
+:is(header,footer) nav{margin-left:auto;display:flex;gap:30px}:is(header,footer) nav a{display:flex;align-items:center;min-height:44px;color:inherit;text-decoration:none;font:500 14px var(--mono)}:is(header,footer) nav a:hover,:is(header,footer) nav [aria-current]{text-decoration:underline;text-underline-offset:6px}
 .stage{display:grid;grid-template-columns:minmax(0,.94fr) minmax(0,1.06fr);gap:clamp(20px,3vw,48px);align-items:center;min-height:min(740px,calc(100svh - 88px));padding:16px 0 72px}
 .lead{font-size:1.2rem;max-width:31rem;margin:26px 0 32px}
-h1.claim{font-size:clamp(2.2rem,4.3vw,3.9rem);line-height:1.02;max-width:17ch}
+h1.claim{font-size:clamp(2rem,3.5vw,3.2rem);line-height:1.04;max-width:17ch;margin-bottom:clamp(22px,2.4vw,30px)}
 .lead strong{font-weight:650}
 label{display:block;font-size:15px;margin-bottom:8px}
-form{display:flex;gap:10px;max-width:480px}
-form input{flex:1;height:50px;padding:0 16px;border:1.5px solid var(--hero-ink);border-radius:0;background:var(--hero-field);font:500 16px var(--mono)}
+.stage form{display:flex;gap:10px;max-width:480px}
+.stage form input{flex:1;height:50px;padding:0 16px;border:1.5px solid var(--hero-ink);border-radius:0;background:var(--hero-field);font:500 16px var(--mono)}
 form input::placeholder{color:var(--hero-ink);opacity:.62}
 
 .card{position:relative;aspect-ratio:1.3;margin-right:-3%;touch-action:pan-y}
@@ -41,7 +41,7 @@ form input::placeholder{color:var(--hero-ink);opacity:.62}
 .solid{position:absolute;inset:0}.solid canvas{width:100%;height:100%;display:block}
 
 section{padding:clamp(76px,10vw,140px) 0}section.after{padding-top:0}
-.intro{display:grid;grid-template-columns:1.25fr 1fr;gap:20px clamp(28px,5vw,80px);align-items:end;margin-bottom:clamp(34px,4.4vw,60px)}.intro p{color:var(--mute);font-size:1.06rem}.intro p+p{margin-top:16px}.wrap.intro{margin-bottom:0}
+.intro{display:grid;grid-template-columns:1.25fr 1fr;gap:20px clamp(28px,5vw,80px);align-items:start;margin-bottom:clamp(34px,4.4vw,60px)}.intro p{color:var(--mute);font-size:1.06rem}.intro p+p{margin-top:16px}.wrap.intro{margin-bottom:0}
 .boxes{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line)}
 .boxes>div{background:var(--panel);padding:clamp(20px,2.6vw,34px)}
 .boxes h3{overflow-wrap:anywhere;margin-bottom:22px}.boxes h3 span{display:block;font:400 15px var(--sans);color:var(--mute);margin-top:4px}
@@ -97,7 +97,7 @@ footer .social{margin:18px 0 0 -13px}footer .social img{filter:invert(1)}
 .steps{display:grid;grid-template-columns:repeat(4,1fr);gap:28px;counter-reset:n}.steps li{counter-increment:n;border-top:1px solid var(--line);padding-top:16px}.steps h3{margin-bottom:10px;color:var(--lit)}.steps h3::before{content:counter(n) ". "}.steps p{color:var(--mute);font-size:16px}
 .works{display:grid;grid-template-columns:repeat(5,auto);justify-content:space-between;gap:34px 28px;border-top:1.5px solid var(--pale-ink);padding-top:36px}.works li{display:flex;align-items:center;gap:14px;font:600 1.12rem/1.25 var(--head)}.works img{flex:none;width:32px;height:32px;object-fit:contain}.works-note{margin-top:40px;color:var(--pale-mute);font-size:16px}
 .more{margin-top:28px;font-size:16px}.more a{color:var(--lit)}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:56px clamp(32px,6vw,96px)}.two h2{font-size:clamp(1.9rem,3.2vw,2.8rem);margin-bottom:20px}.two p{color:var(--mute)}.two a,.intro a{color:var(--text)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:56px clamp(32px,6vw,96px)}.two h2{font-size:clamp(1.9rem,3.2vw,2.8rem);margin-bottom:20px}.two p{color:var(--mute)}.two a,.intro a:not(.btn){color:var(--text)}
 .roles td:last-child{width:46%}
 .known tbody th{font:560 1.05rem/1.5 var(--sans);color:var(--text);width:40%}.known td:last-child{width:auto}
 
@@ -107,13 +107,11 @@ footer .social{margin:18px 0 0 -13px}footer .social img{filter:invert(1)}
 .now h1{font-size:clamp(2.5rem,4.8vw,4.3rem);margin-bottom:18px;overflow-wrap:anywhere}.now h1:focus{outline:0}.now>p,.now form>p{font-size:1.15rem;margin-bottom:26px;max-width:31rem}.now form{display:block}.now .small{font-size:15px;margin:22px 0 0}
 .now input:not([type=radio],[type=checkbox]){display:block;width:min(360px,100%);height:50px;padding:0 16px;margin-bottom:22px;border:1.5px solid var(--hero-ink);border-radius:0;background:var(--hero-field);font:500 16px var(--mono)}
 fieldset{border:0;margin:0 0 24px;padding:0}legend{padding:0;margin-bottom:8px;font-size:15px}
-.pick{display:flex;flex-wrap:wrap;gap:8px}.pick legend{float:left;width:100%}.pick label{margin:0;cursor:pointer}.pick input{position:absolute;opacity:0}.pick span{display:flex;align-items:center;min-height:44px;padding:0 16px;border:1.5px solid var(--hero-ink);font:500 14px var(--mono)}.pick input:checked+span{background:var(--hero-ink);color:var(--hero-btn-ink)}.pick input:focus-visible+span{outline:3px solid var(--deep);outline-offset:3px}
-.access label{display:grid;grid-template-columns:auto 1fr;gap:0 14px;margin:0;padding:11px 0;border-top:1px solid var(--pale-line);cursor:pointer;font-size:16px}.access input{width:20px;height:20px;margin:3px 0 0;accent-color:var(--deep)}.access input:disabled{cursor:default}.access b{font-weight:600;font-size:17px}.access span{grid-column:2}
 .now .secret{font:600 clamp(1.05rem,1.9vw,1.4rem)/1.6 var(--mono);overflow-wrap:anywhere}
 
 @media(max-width:900px){
   .stage,.intro,.boxes,.seal,.two,.setup,.steps{grid-template-columns:minmax(0,1fr)}
-  header{flex-wrap:wrap;gap:6px 12px}header .btn{margin-left:0}header .social{margin-left:auto}header nav{order:1;width:100%;margin:0;gap:18px}footer .wrap{grid-template-columns:minmax(0,1fr)}nav a{font-size:13px}.stage{min-height:0;padding:8px 0 40px;gap:12px}.card{width:min(560px,100%);margin:0 auto}
+  header{flex-wrap:wrap;gap:6px 12px}header .btn{margin-left:0}header .social{margin-left:auto}header nav{order:1;width:100%;margin:0;gap:0 18px;flex-wrap:wrap}footer .wrap{grid-template-columns:minmax(0,1fr)}:is(header,footer) nav a{font-size:13px}.stage{min-height:0;padding:8px 0 40px;gap:12px}.card{width:min(560px,100%);margin:0 auto}
   .seal>div+div{border-left:0;border-top:1.5px solid var(--pale-ink)}.seal textarea{min-height:110px}
   .setup{min-height:0;padding:12px 0 48px}.setup .card{position:relative;top:0}.now ol{gap:0 16px;margin-bottom:18px}.now li button{font-size:13px}.steps{gap:20px}.narrow{margin-inline:auto}
   .works{grid-template-columns:1fr 1fr;gap:26px 16px}.works li{gap:12px;font-size:1rem}.works img{width:28px;height:28px}
@@ -136,4 +134,155 @@ fieldset{border:0;margin:0 0 24px;padding:0}legend{padding:0;margin-bottom:8px;f
 
 .grid{margin:0 0 16px;padding:12px 0 0;border-top:1px solid var(--pale-line)}.grid legend{font-weight:600;font-size:17px}.grid .small{margin:6px 0 0}
 .levels{display:flex;flex-wrap:wrap;gap:8px}.levels label{margin:0;cursor:pointer}.levels input{position:absolute;opacity:0}.levels span{display:flex;align-items:center;min-height:44px;padding:0 14px;border:1.5px solid var(--hero-ink);font:500 14px var(--mono)}.levels input:checked+span{background:var(--hero-ink);color:var(--hero-btn-ink)}.levels input:focus-visible+span{outline:3px solid var(--deep);outline-offset:3px}
-.access input:disabled+b,.access input:disabled~span{opacity:.6}
+/* An opened agent, on the dark account section: tabs, the email list, one email, the unlock form and the permissions. */
+.account .tabs{display:flex;flex-wrap:wrap;gap:0;border-bottom:1px solid var(--line);margin:8px 0 24px}
+.account .tabs button{min-height:48px;padding:0 20px;border:0;border-bottom:3px solid transparent;background:none;color:var(--mute);font:500 14px var(--mono);cursor:pointer}
+.account .tabs button[aria-selected=true]{color:var(--text);border-bottom-color:var(--lit)}.account .tabs button:hover{color:var(--text)}
+.account .panel{min-height:200px}
+.account .inbox{list-style:none;padding:0;margin:0 0 22px;border-top:1px solid var(--line)}.account .inbox li{border-bottom:1px solid var(--line)}
+.account .inbox li>*{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 20px;width:100%;padding:16px 4px;border:0;background:none;color:var(--text);font:inherit;text-align:left}
+.account .inbox button{cursor:pointer}.account .inbox button:hover{background:color-mix(in srgb,var(--panel) 80%,#fff 4%)}
+.account .inbox b{font-weight:600;overflow-wrap:anywhere}.account .inbox span{grid-row:2;color:var(--mute);font-size:15px;overflow-wrap:anywhere}.account .inbox time{grid-row:1/3;grid-column:2;color:var(--mute);font:500 13px var(--mono);align-self:center}
+.account .notes p{color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere;margin:0}.account .notes li>div{grid-template-columns:1fr}.account .notes time{grid-row:auto;grid-column:1;align-self:start}
+.account .email h3{font-size:1.3rem;margin:22px 0 6px;overflow-wrap:anywhere}.account .email .mail{color:var(--mute);margin-bottom:16px}
+.account .email .body{white-space:pre-wrap;overflow-wrap:anywhere;font:16px/1.6 var(--sans);color:var(--text)}
+.account .small{font-size:15px}
+.account .unlock{max-width:34rem}.account .unlock label{display:block;margin:18px 0 8px;color:var(--text)}
+.account .unlock input,.account .let-go input{display:block;width:100%;height:50px;padding:0 16px;border:1.5px solid var(--line);border-radius:0;background:var(--panel);color:var(--text);font:500 15px var(--mono)}
+.account .unlock .btn{margin-top:18px}
+.account .role input:not([type=radio],[type=checkbox]){display:block;width:min(360px,100%);height:50px;padding:0 16px;margin-bottom:22px;border:1.5px solid var(--line);border-radius:0;background:var(--panel);color:var(--text);font:500 16px var(--mono)}
+.account .role label{color:var(--text)}
+@media (max-width:640px){.account .tabs button{padding:0 12px}.account .inbox li>*{grid-template-columns:1fr}.account .inbox time{grid-row:auto;grid-column:1}}
+/* Wallet chooser: one button opens it, installed wallets first, the popular ones to get after. Light box on a dimmed page, same cut corners as the buttons. */
+.pick-wallet{width:min(760px,100% - 32px);max-height:min(560px,100svh - 32px);padding:0;border:0;background:var(--pale);color:var(--pale-ink);clip-path:polygon(18px 0,100% 0,100% calc(100% - 18px),calc(100% - 18px) 100%,0 100%,0 18px);overflow:auto}
+.pick-wallet[open]{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:min(560px,100svh - 32px);overflow:hidden;animation:pick-in .18s var(--ease)}
+.pick-wallet .pick-list{overflow:auto;overscroll-behavior:contain}
+.pick-wallet::backdrop{background:#05080bb3;backdrop-filter:blur(4px)}
+@keyframes pick-in{from{opacity:0;transform:translateY(8px) scale(.98)}}
+@media(prefers-reduced-motion:reduce){.pick-wallet[open]{animation:none}}
+.pick-wallet :focus-visible{outline-color:var(--deep)}
+.pick-wallet .pick-list{padding:22px 18px 22px 22px}
+.pick-wallet .pick-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.pick-wallet h2{font-size:1.6rem;line-height:1.1;letter-spacing:-.02em}
+.pick-wallet .shut{width:44px;height:44px;border:0;background:#0a0f130f;color:var(--pale-ink);font-size:26px;line-height:1;cursor:pointer;border-radius:50%}.pick-wallet .shut:hover{background:#0a0f131f}
+.pick-wallet h3{font:500 12px/1.4 var(--mono);color:var(--pale-mute);margin:16px 0 6px}
+.pick-wallet ul{display:grid;gap:2px}
+.pick-wallet li>button,.pick-wallet li>a{display:flex;align-items:center;gap:14px;width:100%;min-height:52px;padding:8px 10px;border:0;background:none;color:var(--pale-ink);font:600 16px var(--sans);text-align:left;text-decoration:none;cursor:pointer;transition:background .15s var(--ease)}
+.pick-wallet li>button:hover,.pick-wallet li>a:hover{background:#0a0f130d}
+.pick-wallet li img,.pick-wallet .blank{width:36px;height:36px;flex:none;border-radius:9px;object-fit:cover;box-shadow:0 0 0 1px var(--pale-line)}
+.pick-wallet .blank{background:var(--pale-line)}
+.pick-wallet li small{margin-left:auto;font:500 11px var(--mono);color:var(--pale-mute)}
+.pick-wallet li>button small{color:var(--deep)}
+.pick-wallet .none,.pick-wallet .note{font-size:15px;color:var(--pale-mute);padding:4px 10px}
+.pick-wallet .pick-why{background:#fff;padding:28px 26px;border-left:1px solid var(--pale-line)}
+.pick-wallet .pick-why h3{font:620 1.15rem/1.2 var(--head);color:var(--pale-ink);margin:0 0 18px}
+.pick-wallet dt{font-weight:600;margin-top:16px}.pick-wallet dd{color:var(--pale-mute);font-size:15px;line-height:1.5}
+@media(max-width:640px){.pick-wallet[open]{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;height:auto;overflow:auto}.pick-wallet .pick-list{overflow:visible}.pick-wallet .pick-why{border-left:0;border-top:1px solid var(--pale-line);padding:20px 22px}.pick-wallet dt{margin-top:10px}}
+/* Docs: the list of sections stays on the left while reading, the one being read is marked. */
+.docs-grid{display:grid;grid-template-columns:210px minmax(0,860px);gap:clamp(32px,5vw,80px);align-items:start}
+.docs-nav{position:sticky;top:24px;max-height:calc(100svh - 48px);overflow:auto;padding-bottom:12px}
+.docs-nav>p{font:500 12px/1.4 var(--mono);color:var(--mute);margin:0 0 10px}
+.docs-nav ol{display:grid;gap:1px}.docs-nav ol ol{margin:1px 0 6px 12px}
+.docs .docs-nav a{display:block;padding:7px 0 7px 12px;border-left:2px solid var(--line);color:var(--mute);font-size:15px;line-height:1.35;text-decoration:none;transition:color .15s var(--ease),border-color .15s var(--ease)}
+.docs .docs-nav ol ol a{font-size:14px}
+.docs .docs-nav a:hover{color:var(--text)}
+.docs .docs-nav a[aria-current]{color:var(--text);border-left-color:var(--lit)}
+@media(max-width:900px){.docs-grid{grid-template-columns:minmax(0,1fr)}.docs-nav{position:static;max-height:none;border:1px solid var(--line);padding:16px 18px}}
+/* First section under the hero: the heading carries the way in, the first line reads before the rest. */
+.intro .ask .btn{margin-top:clamp(24px,3vw,36px)}.intro .ask small{display:block;margin-top:12px;font-size:15px;color:var(--mute)}
+.intro p.first-line{color:var(--text);font-size:clamp(1.2rem,1.6vw,1.4rem);line-height:1.45}
+/* Hero facts: three dark labels between the headline and the name field, solid so the hex rain behind can't wash them out. */
+.hero .facts{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px;font:600 13px/1.4 var(--mono)}
+.hero .facts li{padding:6px 10px;background:var(--hero-ink);color:var(--hero-btn-ink)}
+/* Permissions: the role is a dropdown, each kind of access folds open, and every permission is a switch. */
+.role-pick{display:block;width:min(360px,100%);height:50px;margin-bottom:6px;padding:0 44px 0 16px;border:1.5px solid var(--hero-ink);border-radius:0;background:var(--hero-field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%230a0f13' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 16px center;color:var(--hero-ink);font:500 16px var(--mono);appearance:none;cursor:pointer}
+.perms .small{margin:12px 0 22px}
+.access{border-bottom:1px solid var(--pale-line);margin-bottom:8px}
+.access details{border-top:1px solid var(--pale-line)}
+.access summary{display:flex;align-items:center;gap:12px;min-height:56px;cursor:pointer;list-style:none}.access summary::-webkit-details-marker{display:none}
+.access summary b,.access legend{font-weight:600;font-size:17px}.access legend{padding:16px 0 4px;margin:0}.access summary small{margin-left:auto;font:500 13px var(--mono);color:var(--pale-mute)}
+.access summary::after{content:"";width:9px;height:9px;flex:none;margin:0 4px 4px 4px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .15s var(--ease)}
+.access details[open] summary::after{transform:rotate(-135deg);margin-bottom:-4px}
+.access label{display:flex;align-items:center;gap:16px;margin:0;padding:12px 0 12px 14px;border-top:1px solid var(--pale-line);cursor:pointer;font-size:16px}
+.access label>span{flex:1;display:grid}.access label b{font-weight:600}.access label span span{font-size:15px;color:var(--pale-mute)}
+.access input[role=switch]{appearance:none;position:relative;flex:none;width:44px;height:26px;margin:0;border-radius:13px;background:#0a0f1340;cursor:pointer;transition:background .15s var(--ease)}
+.access input[role=switch]::before{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 2px #0003;transition:transform .15s var(--ease)}
+.access input[role=switch]:checked{background:var(--deep)}.access input[role=switch]:checked::before{transform:translateX(18px)}
+.access input[role=switch]:focus-visible{outline:3px solid var(--deep);outline-offset:3px}
+.access input[role=switch]:disabled{opacity:.4;cursor:default}.access input:disabled~*,.access label:has(input:disabled)>span{opacity:.6}
+@media(prefers-reduced-motion:reduce){.access input[role=switch],.access input[role=switch]::before,.access summary::after{transition:none}}
+.account .role .access{--pale-line:var(--line);--pale-mute:var(--mute);margin:0 0 22px}
+.account .role .role-pick{border-color:var(--line);background-color:var(--panel);color:var(--text);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23e8eef1' stroke-width='2'/%3E%3C/svg%3E")}
+.account .role .access input[role=switch]{background:#e8eef133}.account .role .access input[role=switch]:checked{background:var(--lit)}.account .role .access input[role=switch]:checked::before{background:var(--ground)}.account .role .access input[role=switch]:focus-visible{outline-color:var(--lit)}
+/* A quiet action written as words: forget this browser, use the Valid code instead. */
+.text-btn{display:inline-flex;align-items:center;min-height:44px;padding:0;border:0;background:none;color:var(--mute);font:500 14px var(--sans);text-decoration:underline;text-underline-offset:4px;cursor:pointer}.text-btn:hover{color:var(--text)}
+.account .unlock .text-btn{display:flex;margin-top:8px}
+/* Account as a desk: the agent's own card on the left with its facts, its tabs on the right. */
+.account .switch{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 8px}
+.account .switch button{min-height:44px;padding:0 16px;border:1.5px solid var(--line);background:none;color:var(--text);font:500 14px var(--mono);cursor:pointer}
+.account .switch [aria-pressed=true]{background:var(--text);border-color:var(--text);color:var(--ground)}
+.account .switch .add{border-style:dashed;color:var(--mute)}.account .switch .add:hover{color:var(--text)}
+.account .desk{display:grid;grid-template-columns:minmax(0,440px) minmax(0,1fr);gap:clamp(28px,4vw,64px);align-items:start;margin-top:24px}
+.account .desk-card{position:sticky;top:24px}.account .desk-card .card{width:100%;margin:0}
+.account .desk-card dl{margin-top:18px;border-top:1px solid var(--line)}
+.account .desk-card dl>div{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);font-size:15px}
+.account .desk-card dt{color:var(--mute)}.account .desk-card dd{font:500 14px var(--mono)}
+.account .agent-view .tabs{margin-top:0}
+@media(max-width:900px){.account .desk{grid-template-columns:minmax(0,1fr)}.account .desk-card{position:static;max-width:480px}}
+/* Stats: four headline numbers, two 30-day charts in the light accent, shares as filled tracks, then the table. One
+   accent colour (--lit) carries every data mark, so the numbers stay the loud part and nothing competes with them. */
+.stats .heads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin-bottom:clamp(40px,5vw,64px)}
+.stats .heads>div{display:grid;gap:6px;padding:22px 20px 22px 0}.stats .heads>div+div{padding-left:20px;border-left:1px solid var(--line)}
+.stats .heads dt{color:var(--mute);font-size:15px}.stats .heads small{color:var(--mute);font-size:14px}
+.stats .heads dd{font:600 clamp(2.2rem,4.4vw,3.6rem)/1 var(--mono);font-variant-numeric:tabular-nums;color:var(--text)}
+.stats .heads>div:first-child dd{color:var(--lit)}
+.stats .charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(28px,4vw,56px);margin-bottom:clamp(40px,5vw,64px)}
+.stats figure{margin:0;min-width:0}.stats figcaption h2,.stats .hold h2{font-size:clamp(1.4rem,2.2vw,1.8rem);margin-bottom:4px}
+.stats figcaption p{color:var(--mute);font-size:15px;margin:0 0 14px}
+.stats .readout{margin:0 0 6px;font-size:15px;color:var(--mute)}.stats .readout b{font:600 22px var(--mono);color:var(--text);margin-right:4px}.stats .readout span{margin-left:8px}
+.day-chart{width:100%}.day-chart svg{display:block;max-width:100%;touch-action:pan-y;cursor:crosshair}
+.day-chart svg:focus-visible{outline:2px solid var(--lit);outline-offset:4px}
+.day-chart .grid{stroke:var(--line);stroke-width:1}.day-chart .tick{fill:var(--mute);font:12px var(--mono)}
+.day-chart .wash{fill:var(--lit);opacity:.1}.day-chart .trace{fill:none;stroke:var(--lit);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.day-chart .cross{stroke:var(--mute);stroke-width:1}.day-chart .dot{fill:var(--lit);stroke:var(--ground);stroke-width:2}
+.day-chart .bar{fill:var(--lit);opacity:.75}.day-chart .bar.lit{opacity:1}
+.stats .hold{max-width:760px;margin-bottom:clamp(36px,5vw,56px)}
+.stats .share{padding:16px 0;border-top:1px solid var(--line)}.stats .share:last-child{border-bottom:1px solid var(--line)}
+.stats .share-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:17px}.stats .share-head b{font:600 26px var(--mono)}
+.stats .track{height:8px;margin:10px 0 8px;background:var(--panel);border-radius:4px;overflow:hidden}.stats .track i{display:block;height:100%;background:var(--lit);border-radius:4px}
+.stats .share small{color:var(--mute);font-size:14px}
+.stats .chain{max-width:760px;margin-bottom:28px}
+.stats .chain>div{display:flex;align-items:baseline;justify-content:space-between;gap:20px;padding:14px 0;border-top:1px solid var(--line)}
+.stats .chain dt{display:grid;gap:2px;font-size:17px}.stats .chain dt small{color:var(--mute);font-size:14px}.stats .chain dd{font:600 26px var(--mono)}
+.stats .day-table{max-width:760px;margin-bottom:24px}.stats .day-table summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--text)}
+.stats .day-table table{width:100%;border-collapse:collapse;font:13px var(--mono);font-variant-numeric:tabular-nums}
+.stats .day-table th,.stats .day-table td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right}.stats .day-table :is(th[scope=row],thead th:first-child){text-align:left}
+.stats .small{color:var(--mute);font-size:15px;max-width:760px}.stats .small a{color:var(--lit)}
+@media(max-width:900px){.stats .heads{grid-template-columns:repeat(2,minmax(0,1fr))}.stats .heads>div:nth-child(3){padding-left:0;border-left:0}.stats .heads>div:nth-child(n+3){border-top:1px solid var(--line)}.stats .charts{grid-template-columns:minmax(0,1fr)}}
+/* The Valid code in one box with its copy button, then three short rows: when it is needed, where to keep it, what if
+   it is lost. Rows instead of paragraphs so the screen reads in a glance. */
+.code-box{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 18px;padding:12px 12px 12px 16px;background:var(--hero-field);border:1px solid var(--pale-line)}
+.code-box .secret{margin:0;overflow-wrap:normal}.code-box .btn{flex:none;min-height:44px}
+.code-note{margin:0 0 22px;border-top:1px solid var(--pale-line)}
+.code-note>div{display:grid;grid-template-columns:7.5rem minmax(0,1fr);gap:12px;padding:10px 0;border-bottom:1px solid var(--pale-line);font-size:16px}
+.code-note dt{font-weight:600}
+@media(max-width:480px){.code-note>div{grid-template-columns:minmax(0,1fr);gap:2px}}
+/* Under the agent card: the Valid code this browser keeps, and letting the agent go. */
+.account .care{margin-top:14px;display:grid;gap:4px}
+.account .care-note{margin:4px 0 0;color:var(--mute);font-size:14px;line-height:1.55}
+.account .care .code-box{margin:6px 0 4px;background:var(--panel);border-color:var(--line)}
+.account .care .secret{font:600 14px/1.6 var(--mono);color:var(--lit);overflow-wrap:normal}
+.account .care .note{margin:0;min-height:0;font-size:14px}.account .care .note:empty{display:none}
+.account .let-go{margin-top:6px;padding:14px 0 4px;border-top:1px solid var(--line)}
+.account .let-go p{margin:0 0 12px;font-size:14px;line-height:1.55}
+.account .let-go label{margin:0 0 8px;color:var(--text);font-size:14px}
+.account .let-go .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;margin:12px 0 4px}
+.btn.danger{background:var(--bad);color:var(--hero-ink)}.btn.danger:disabled{opacity:.45;cursor:not-allowed}
+/* A row of buttons under a step: apart, so each cut corner reads as its own button. Wraps on a phone. */
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px 14px;margin-top:22px}
+/* Home: the holder tiers under the prices, with the warning that the token is not out yet. */
+.holders{margin-top:clamp(48px,6vw,72px);max-width:880px}
+.holders h3{margin:0 0 10px;font:600 clamp(1.4rem,2.4vw,1.9rem)/1.2 var(--head);color:var(--text)}
+.holders>p{max-width:40rem;color:var(--mute);margin:0 0 18px}
+.holders .not-out{margin:18px 0 0;color:var(--text);font-size:15px}
+.holders .not-out a{display:inline-flex;align-items:center;gap:6px;color:var(--lit);white-space:nowrap;vertical-align:bottom}.holders .not-out img{display:inline-block;filter:invert(1)} /* The black mark in white, on the dark ground. */
