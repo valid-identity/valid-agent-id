@@ -11,6 +11,22 @@ const WALLET = /^0x[0-9a-f]{40}$/;
 export const accountMessage = ({ domain, wallet, issuedAt }) =>
   `Sign in to Valid with ${wallet}\n\nThis shows your agents on ${domain}. It opens no email or logins, and moves no money.\nTime: ${issuedAt}`;
 
+// Letting an agent go deletes everything it holds and frees its place on the wallet. The name stays taken for good,
+// so nobody else can get the email meant for it, like a password reset.
+export const letGoMessage = ({ domain, name, issuedAt }) =>
+  `Let go of ${name}@${domain} for good\n\nThe email, logins and memory of ${name} are deleted and can't come back. Nobody gets the name again. This moves no money.\nTime: ${issuedAt}`;
+
+// The wallet that owns the agent signed exactly this, a few minutes ago. Answers that wallet, or why not.
+export async function letGoOwner({ name, issuedAt, signature }, env) {
+  if (typeof name !== "string" || !/^[a-z0-9-]{3,30}$/.test(name) || typeof signature !== "string") return { status: 400, body: { error: "Invalid request" } };
+  if (!Number.isInteger(issuedAt) || Math.abs(Date.now() - issuedAt) > SIGN_WINDOW_MS) return { status: 400, body: { error: "Signature expired" } };
+  const row = await env.DB.prepare("SELECT wallet FROM mailboxes WHERE name = ?").bind(name).first();
+  if (!row?.wallet) return { status: 404, body: { error: "No such agent" } };
+  const message = letGoMessage({ domain: env.MAIL_DOMAIN, name, issuedAt });
+  if (!(await verifyMessage({ address: row.wallet, message, signature }).catch(() => false))) return { status: 401, body: { error: "Only the wallet that owns this agent can let it go" } };
+  return { wallet: row.wallet };
+}
+
 // "tag" is the server's keyed hash. A session is the wallet, when it ends, and the tag of both,
 // so the server keeps nothing for it and a changed wallet or time no longer matches.
 export async function startSession({ wallet, issuedAt, signature }, env, tag) {

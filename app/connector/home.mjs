@@ -132,12 +132,14 @@ export function createDesk(mailbox) {
   return {
     // While locked, the role in the open file only decides which tools are listed. None of them works then.
     job: () => mailbox.settings?.job ?? mailbox.job ?? "none",
-    setJob: (job) => {
+    // "at" is when the owner chose it, here or on the website, so the newer choice wins wherever it was made.
+    setJob: (job, at = Date.now()) => {
       const { server, name, address, since } = mailbox; // Not from the file, which another program may have changed.
-      change({ job });
+      change({ job, jobAt: at });
       mailbox.job = job;
       writeAbout({ server, name, address, job, since });
     },
+    jobAt: () => mailbox.settings?.jobAt ?? 0,
     locked: () => isLocked(mailbox),
     // A hand-over to another wallet, on either side. In the locked settings, because they hold keys.
     saved: (key) => mailbox.settings?.[key],

@@ -87,7 +87,8 @@ async function advance(env, account, row, now) {
   await env.DB.prepare("UPDATE sponsorships SET done_at = ? WHERE mailbox = ?").bind(now, row.mailbox).run();
 }
 
-const open = (env) => env.DB.prepare("SELECT s.*, m.wallet FROM sponsorships s JOIN mailboxes m ON m.name = s.mailbox WHERE done_at IS NULL").all();
+// An ID still on its way to an agent that was let go stays with Valid: there is no wallet to give it to.
+const open = (env) => env.DB.prepare("SELECT s.*, m.wallet FROM sponsorships s JOIN mailboxes m ON m.name = s.mailbox WHERE done_at IS NULL AND m.wallet <> ''").all();
 
 // Every hour, with a short wait for Robinhood Chain to put the new transactions in a block.
 export async function sponsorIds(env, now = Date.now(), wait = (ms) => new Promise((done) => setTimeout(done, ms))) {

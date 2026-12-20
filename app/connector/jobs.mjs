@@ -1,37 +1,54 @@
-// The role of an agent: one of the ready-made ones, or a name and an access table that the owner set.
-// The table has four areas (email, logins, websites, memory), each off, read, or read and write, and two
-// switches (delete, orders). The limits are kept here and in the browser, not only told to the AI.
-// Known limit: they hold for what goes through Valid. Other tools of the AI app are not covered.
+// The role of an agent: one of the ready-made ones, or a name and a list of ticked permissions that the owner set.
+// The ready roles are only starting points that tick boxes. The limits are kept here and in the browser, not only
+// told to the AI. Known limit: they hold for what goes through Valid. Other tools of the AI app are not covered.
 import data from "./jobs.json" with { type: "json" };
 
 export const { hello: HELLO, connect: CONNECT } = data;
 export const STEPS = data.steps.map(({ title }) => title);
-export const LEVELS = ["off", "read", "write"];
-export const AREAS = data.areas;
-export const SWITCHES = data.switches;
-export const ROLES = Object.entries(data.roles).map(([id, { title, about, access, delete: del, orders }]) => ({ id, title, about, access, delete: del, orders }));
+export const PERMISSIONS = data.permissions;
+const ITEMS = PERMISSIONS.flatMap(({ items }) => items);
+const ORDER = ITEMS.map(({ id }) => id);
+const NEEDS = Object.fromEntries(ITEMS.map(({ id, needs }) => [id, needs]));
+export const ROLES = Object.entries(data.roles).map(([id, { title, about, allow }]) => ({ id, title, about, allow }));
 const TITLE = /^[\p{L}\p{N}][\p{L}\p{N} &'-]{0,23}$/u; // It goes into the instructions of the AI, so one short line.
 
 // What each tool needs. A tool that is not listed here is never allowed.
 export const TOOLS = {
-  list_emails: { email: "read" }, read_email: { email: "read" }, read_attachment: { email: "read" },
-  reply_email: { email: "write" },
-  delete_emails: { email: "read", delete: true },
-  open_email_link: { email: "read", websites: "write" },
-  list_logins: { logins: "read" },
-  add_login: { logins: "write" },
-  sign_in: { logins: "read", websites: "read" },
-  sign_up: { logins: "write", websites: "write" }, fill_password: { logins: "write", websites: "write" },
-  delete_login: { logins: "read", delete: true },
-  read_page: { websites: "read" }, click: { websites: "read" }, fill: { websites: "read" }, go_back: { websites: "read" }, close_site: { websites: "read" },
-  recall: { memory: "read" }, remember: { memory: "write" },
+  list_emails: ["email.read"], read_email: ["email.read"], read_attachment: ["email.read"],
+  reply_email: ["email.reply"],
+  delete_emails: ["email.delete"],
+  open_email_link: ["email.read", "websites.write"],
+  list_logins: ["logins.use"],
+  add_login: ["logins.save"],
+  sign_in: ["logins.use", "websites.read"],
+  sign_up: ["logins.save", "websites.write"], fill_password: ["logins.save", "websites.write"],
+  delete_login: ["logins.delete"],
+  read_page: ["websites.read"], click: ["websites.read"], fill: ["websites.read"], go_back: ["websites.read"], close_site: ["websites.read"],
+  recall: ["memory.read"], remember: ["memory.write"],
 };
 
-const atLeast = (have, need) => LEVELS.indexOf(have) >= LEVELS.indexOf(need);
-const allows = (role, needs) => Object.entries(needs).every(([key, need]) => (typeof need === "boolean" ? role[key] === need : atLeast(role.access[key], need)));
+// Only known boxes, in a fixed order, and none whose box above it is empty: replying needs reading, paying needs posting.
+export function cleanAllow(list) {
+  const wanted = new Set(Array.isArray(list) ? list : []);
+  const kept = new Set();
+  for (const id of ORDER) if (wanted.has(id) && (!NEEDS[id] || kept.has(NEEDS[id]))) kept.add(id);
+  return ORDER.filter((id) => kept.has(id));
+}
 
-// Roles saved before the table existed listed abilities instead. They are read the way they were meant.
-const fromAbilities = (can) => ({
+// Roles saved before the checklist had a table: each area off, read, or read and write, and two switches.
+const LEVELS = ["off", "read", "write"];
+const AREA = { email: ["email.read", "email.reply"], logins: ["logins.use", "logins.save"], websites: ["websites.read", "websites.write"], memory: ["memory.read", "memory.write"] };
+function fromTable({ access, delete: del, orders }) {
+  const allow = Object.entries(AREA).flatMap(([area, [read, write]]) => {
+    const level = LEVELS.includes(access[area]) ? access[area] : "off";
+    return level === "write" ? [read, write] : level === "read" ? [read] : [];
+  });
+  if (del === true) allow.push("email.delete", "logins.delete");
+  if (orders === true) allow.push("websites.orders");
+  return cleanAllow(allow);
+}
+// And before that, a list of abilities.
+const fromAbilities = (can) => fromTable({
   access: { email: can.includes("reply") ? "write" : "read", logins: can.includes("accounts") && can.includes("change") ? "write" : "read", websites: can.includes("change") ? "write" : "read", memory: "write" },
   delete: can.includes("delete"),
   orders: can.includes("pay") && can.includes("change"),
@@ -42,37 +59,32 @@ export function cleanJob(job) {
   if (typeof job === "string") return Object.hasOwn(data.roles, job) ? job : null;
   const title = typeof job?.title === "string" && job.title.trim();
   if (!title || !TITLE.test(title)) return null;
-  if (Array.isArray(job.can)) return { title, ...fromAbilities(job.can) };
+  if (Array.isArray(job.allow)) return { title, allow: cleanAllow(job.allow) };
+  if (Array.isArray(job.can)) return { title, allow: fromAbilities(job.can) };
   if (typeof job.access !== "object" || job.access === null || Array.isArray(job.access)) return null;
-  const access = Object.fromEntries(AREAS.map(({ id }) => [id, LEVELS.includes(job.access[id]) ? job.access[id] : "off"]));
-  // Paying happens on a website, so it needs websites read and write.
-  return { title, access, delete: job.delete === true, orders: job.orders === true && access.websites === "write" };
+  return { title, allow: fromTable(job) };
 }
 
-// What a custom role leaves out, in the words the AI is told.
-const NOT_ALLOWED = {
-  email: { off: "use email", read: "reply to email" },
-  logins: { off: "use saved logins", read: "save logins or open new accounts" },
-  websites: { off: "open websites", read: "send or change anything on websites" },
-  memory: { off: "use your memory", read: "save notes" },
+// The ticked boxes of a role, ready or custom. A role that is not one counts as the strictest ready one.
+export const allowOf = (job) => {
+  const clean = cleanJob(job) ?? "researcher";
+  return typeof clean === "string" ? cleanAllow(data.roles[clean].allow) : clean.allow;
 };
 
-// A role that this version does not know gets the strictest one, never the widest.
 export function jobOf(job = "assistant") {
   const clean = cleanJob(job) ?? "researcher";
   const ready = data.roles[clean];
-  const role = ready ?? { ...clean, work: "You help your owner with whatever they ask, within your limits." };
-  const off = [
-    ...AREAS.map(({ id }) => NOT_ALLOWED[id][role.access[id]]).filter(Boolean),
-    ...SWITCHES.filter(({ id }) => !role[id]).map(({ title }) => title.toLowerCase()),
-  ];
+  const allow = new Set(allowOf(clean));
+  const role = ready ?? { title: clean.title, work: "You help your owner with whatever they ask, within your limits." };
+  // What a custom role leaves out, in the words the AI is told.
+  const off = ITEMS.filter(({ id }) => !allow.has(id)).map(({ title }) => title.toLowerCase());
   return {
     title: role.title,
     work: ready || !off.length ? role.work : `${role.work} Your owner does not allow you to: ${off.join(", ")}. Do not try it. Tell your owner what they could do instead.`,
-    never: Object.keys(TOOLS).filter((tool) => !allows(role, TOOLS[tool])),
-    memory: role.access.memory,
-    readsOnly: role.access.websites !== "write",
-    neverPays: !role.orders,
+    never: Object.keys(TOOLS).filter((tool) => !TOOLS[tool].every((need) => allow.has(need))),
+    memory: allow.has("memory.write") ? "write" : allow.has("memory.read") ? "read" : "off",
+    readsOnly: !allow.has("websites.write"),
+    neverPays: !allow.has("websites.orders"),
   };
 }
 

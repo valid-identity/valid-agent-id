@@ -53,3 +53,14 @@ export async function askChain(rpc, method, params) {
   return result;
 }
 export const receiptOf = (tx, rpc) => askChain(rpc, "eth_getTransactionReceipt", [tx]);
+
+// What all payments add up to, in USDG, from rows of (kind, agents, count). A pack pays its listed price; a domain
+// year pays DOMAIN_PRICE, the one price the server has accepted for it so far.
+export function earned(rows, env) {
+  let units = 0n;
+  for (const { kind, agents, count } of rows) {
+    const price = kind === "domain" ? env.DOMAIN_PRICE : PACKS.find((p) => p.agents === agents)?.price;
+    if (price) units += inUnits(price) * BigInt(count);
+  }
+  return Number(units) / 10 ** DECIMALS;
+}

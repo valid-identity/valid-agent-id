@@ -31,7 +31,7 @@
       "name": "valid-mail",
       "workers_dev": false,
       "routes": [{ "pattern": "api.valididentity.pro", "custom_domain": true }],
-      "vars": { "MAIL_DOMAIN": "valididentity.pro", "SITE_ORIGIN": "https://valididentity.pro", "SERVER_URL": "https://api.valididentity.pro", "DAILY_REPLIES_TOTAL": 90, "DOMAIN_PRICE": "12" },
+      "vars": { "MAIL_DOMAIN": "valididentity.pro", "SITE_ORIGIN": "https://valididentity.pro", "SERVER_URL": "https://api.valididentity.pro", "DAILY_REPLIES_TOTAL": 90, "DOMAIN_PRICE": "12", "PAY_TO": "0x857E51fc0d2028A193ea041bca06D21563c5920f" },
       "triggers": { "crons": ["17 * * * *"] },
       "send_email": [{ "name": "EMAIL" }],
       "d1_databases": [{ "binding": "DB", "database_name": "valid-mail", "database_id": "706b9b96-d58e-4776-84a6-39f3bba7968c" }],

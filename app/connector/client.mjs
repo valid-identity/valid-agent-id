@@ -210,6 +210,14 @@ async function openLocked(mailbox, kind, part) {
 }
 const saveLocked = (mailbox, kind, part, id, value) => call(mailbox, `/${kind}/${id}`, "PUT", lock(json(value), mailbox.vaultSecret, `${id}/${part}`));
 
+// The role and ticked permissions, locked like a login, in one record under a fixed id. The website reads and
+// writes the same record, so a role chosen there is the one the agent works with here.
+const SETTINGS_ID = "00000000-0000-4000-8000-000000000000";
+export const settings = {
+  read: async (mailbox) => (await openLocked(mailbox, "settings", "settings")).find(({ id }) => id === SETTINGS_ID) ?? null,
+  save: (mailbox, { job, at }) => saveLocked(mailbox, "settings", "settings", SETTINGS_ID, { job, at }),
+};
+
 const openLogins = (mailbox) => openLocked(mailbox, "logins", "login");
 const saveLogin = (mailbox, id, login) => saveLocked(mailbox, "logins", "login", id, login);
 
@@ -363,7 +371,7 @@ export async function relockAll(mailbox, from, to) {
       if (!(before = next)) break;
     }
   }
-  for (const [kind, part] of [["logins", "login"], ["notes", "note"]]) {
+  for (const [kind, part] of [["logins", "login"], ["notes", "note"], ["settings", "settings"]]) {
     const { [kind]: rows } = await (await call(mailbox, `/${kind}`)).json();
     for (const { id, sealed } of rows) {
       const locked = hexToBytes(sealed);

@@ -1,6 +1,6 @@
 import { getDomain } from "tldts";
 import { verifyMessage } from "viem";
-import { accountOf, startSession, walletOf } from "./account.mjs";
+import { accountOf, letGoOwner, startSession, walletOf } from "./account.mjs";
 import { bytesToHex, claimMessage, hexToBytes, seal, verifyRequest } from "./crypto.mjs";
 import { allowedName } from "./names.mjs";
 import { checkDomain, CHECKS_PER_DAY, describe, noteArrival, payForYear, removeAddress, replyAddress, setAddress } from "./domains.mjs";
@@ -9,7 +9,7 @@ import { ALLOWANCE, dailyCheck, freshHolding, holdersOn, settle, standing, TIERS
 import { memoryChanged, noteLog, sealHour, sealOf } from "./seal.mjs";
 import { answerApproval, cleanApprovals, courierOf, getApproval, publicApproval, putApproval, removeCourier, startCourier, telegramUpdate } from "./approvals.mjs";
 import { profileUri, sponsorIds, sponsoring } from "./sponsor.mjs";
-import { CHAIN_ID, offers, paidFor, readsChain, receiptOf, sells } from "./pay.mjs";
+import { CHAIN_ID, earned, offers, paidFor, readsChain, receiptOf, sells } from "./pay.mjs";
 import { sendFromDomain } from "./provider.mjs";
 import { DAILY_REPLIES, footer, MAX_REPLY, replySubject } from "./reply.mjs";
 import { isAddress, provenSender } from "./sender.mjs";
@@ -26,6 +26,8 @@ const MAX_LOCKED_BYTES = 8 * 1024;
 const LOCKED = {
   logins: { most: 200, full: "Vault is full", missing: "Login not found" },
   notes: { most: 500, full: "The memory is full. The owner can delete old notes on their Valid page", missing: "Note not found" },
+  // The role and the ticked permissions, so the website and every computer of the owner see the same ones.
+  settings: { most: 1, full: "An agent has one set of settings", missing: "No settings saved" },
 };
 const MAX_BODY_BYTES = 100 * 1024;
 const MAX_HEADER = 500; // Longer senders and subjects are cut in the list. The email itself stays whole.
@@ -70,13 +72,17 @@ async function takeTurn(request, env, kind, limit) {
   return turn.meta.changes > 0;
 }
 
+// An agent that was let go keeps its row, with no wallet, so the name is never given out again. See letGo.
+const OWNED = "wallet <> ''";
+
 // One free agent per wallet, more for $VALID holders, and every pack adds to that. See holders.mjs.
 const ROOM = `(SELECT COUNT(*) FROM mailboxes WHERE wallet = ?1) < ${ALLOWANCE}`;
 const STOPPED = "This agent is stopped: its wallet has more agents than its $VALID or packs allow. Email still arrives. The owner can buy a pack or add $VALID on their Valid page, and it is back on";
 
 // Why this wallet cannot have this name now, or null.
 async function refusal(name, wallet, request, env) {
-  if (await env.DB.prepare("SELECT 1 FROM mailboxes WHERE name = ?").bind(name).first()) return json({ error: "This name is taken. If it is yours, use your recovery code" }, 409);
+  const taken = await env.DB.prepare("SELECT wallet FROM mailboxes WHERE name = ?").bind(name).first();
+  if (taken) return json({ error: taken.wallet ? "This name is taken. If it is yours, use your Valid code" : "This name was let go, and is never given out again" }, 409);
   const room = async () => (await env.DB.prepare(`SELECT ${ROOM} AS room`).bind(wallet).first()).room;
   if (await room()) return null;
   if (await freshHolding(env, wallet, () => takeTurn(request, env, "holding", PAYMENT_CHECKS_PER_DAY))) {
@@ -137,18 +143,57 @@ async function authenticate(request, url, body, env) {
   const time = Number(request.headers.get("x-time"));
   const signature = request.headers.get("x-signature") ?? "";
   if (!name || name.length > 30 || !(Math.abs(Date.now() - time) <= REQUEST_WINDOW_MS)) return null;
-  const mailbox = await env.DB.prepare("SELECT name, auth_key, active_day, stopped_at, transfer_to FROM mailboxes WHERE name = ?").bind(name).first();
-  if (!mailbox) return null;
+  const mailbox = await env.DB.prepare("SELECT name, wallet, auth_key, active_day, stopped_at, transfer_to FROM mailboxes WHERE name = ?").bind(name).first();
+  if (!mailbox?.wallet) return null; // Let go: nothing opens it any more.
   if (!verifyRequest(mailbox.auth_key, signature, request.method, url.pathname + url.search, time, body)) return null;
   const today = dayOf(Date.now());
   if (mailbox.active_day !== today) await env.DB.prepare("UPDATE mailboxes SET active_day = ? WHERE name = ?").bind(today, name).run();
   return { name: mailbox.name, stopped: mailbox.stopped_at !== null, handing: mailbox.transfer_to !== null };
 }
 
-// For everyone to see: only totals, never which wallet or agent.
-// Known limit: counts all agents each time, keep the totals in a row of their own once there are many.
+// For everyone to see: only totals, never which wallet or agent. How many agents hold email, logins or memory, and
+// how many of each there are, without anything that says whose they are or what is in them.
+// Known limit: counts everything each time, keep the totals in a row of their own once there are many.
+// The last 30 days, one row per day, oldest first: agents made, emails that arrived and payments. agentsBefore is how
+// many agents there were when the 30 days began, so a chart can add up the total day by day.
+const SHOWN_DAYS = 30;
+async function perDay(env) {
+  const first = dayOf(Date.now()) - SHOWN_DAYS + 1;
+  const since = first * DAY_MS;
+  const daily = (sql) => env.DB.prepare(sql).bind(DAY_MS, since).all().then((r) => new Map(r.results.map((row) => [row.day, row.n])));
+  const [made, mail, paid, before] = await Promise.all([
+    daily(`SELECT CAST(created_at / ?1 AS INTEGER) AS day, COUNT(*) AS n FROM mailboxes WHERE created_at >= ?2 AND ${OWNED} GROUP BY day`),
+    daily("SELECT CAST(received_at / ?1 AS INTEGER) AS day, COUNT(*) AS n FROM messages WHERE sent = 0 AND received_at >= ?2 GROUP BY day"),
+    daily("SELECT CAST(paid_at / ?1 AS INTEGER) AS day, COUNT(*) AS n FROM payments WHERE paid_at >= ?2 GROUP BY day"),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM mailboxes WHERE created_at < ? AND ${OWNED}`).bind(since).first(),
+  ]);
+  const list = Array.from({ length: SHOWN_DAYS }, (_, i) => first + i).map((day) => ({
+    date: new Date(day * DAY_MS).toISOString().slice(0, 10), agents: made.get(day) ?? 0, emails: mail.get(day) ?? 0, payments: paid.get(day) ?? 0,
+  }));
+  return { agentsBefore: before.n, list };
+}
+
 async function stats(env) {
-  const totals = await env.DB.prepare("SELECT COUNT(DISTINCT wallet) AS wallets, COUNT(*) AS agents, COALESCE(SUM(active_day > ?), 0) AS activeThisWeek FROM mailboxes").bind(dayOf(Date.now()) - 7).first();
+  const week = dayOf(Date.now()) - 7;
+  const [agents, mail, logins, notes, ids, seals, paid] = (await Promise.all([
+    env.DB.prepare(`SELECT COUNT(DISTINCT wallet) AS wallets, COUNT(*) AS agents, COALESCE(SUM(active_day > ?), 0) AS activeThisWeek FROM mailboxes WHERE ${OWNED}`).bind(week),
+    env.DB.prepare("SELECT COUNT(DISTINCT mailbox) AS agents, COUNT(*) AS items FROM messages WHERE sent = 0"),
+    env.DB.prepare("SELECT COUNT(DISTINCT mailbox) AS agents, COUNT(*) AS items FROM logins"),
+    env.DB.prepare("SELECT COUNT(DISTINCT mailbox) AS agents, COUNT(*) AS items FROM notes"),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM identities"),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM seals WHERE mined_at IS NOT NULL"),
+    env.DB.prepare("SELECT kind, agents, COUNT(*) AS count FROM payments GROUP BY kind, agents"),
+  ].map((query) => query.all()))).map((r) => r.results);
+  const days = await perDay(env);
+  const totals = {
+    ...agents[0],
+    withEmail: mail[0].agents, emails: mail[0].items,
+    withLogins: logins[0].agents, logins: logins[0].items,
+    withMemory: notes[0].agents, notes: notes[0].items,
+    chainIds: ids[0].n, seals: seals[0].n,
+    payments: paid.reduce((n, row) => n + row.count, 0), earnedUsdg: earned(paid, env),
+    days,
+  };
   return Response.json(totals, { headers: { "cache-control": "public, max-age=300", "access-control-allow-origin": "*" } });
 }
 
@@ -338,6 +383,7 @@ const registered = (name, env) => env.DB.prepare(
 async function agentProfile(name, env) {
   const row = await registered(name, env);
   if (!row) return json({ error: "Not found" }, 404);
+  if (!row.wallet) return json({ error: "This agent was let go by its owner" }, 410);
   return Response.json(profileOf(name, row.agent_id, env), { headers: { "cache-control": "public, max-age=300", "access-control-allow-origin": "*" } });
 }
 
@@ -377,6 +423,25 @@ async function identity(mailbox, request, url, body, env) {
 }
 
 const SESSIONS_PER_DAY = 50;
+const LET_GO_PER_DAY = 20;
+
+// The wallet lets the agent go: first the row loses the wallet and keys, so nothing opens it from that moment on,
+// then everything stored for it is deleted. The ID on Robinhood Chain and the past seals stay, they are public anyway.
+// False when the wallet no longer owns it.
+async function letGo(name, wallet, env) {
+  const taken = await env.DB.prepare(
+    `UPDATE mailboxes SET wallet = '', box_key = '', auth_key = '', stopped_at = NULL, no_id = 1, transfer_to = NULL, transfer_at = NULL, transfer_note = NULL, transfer_ready = 0
+     WHERE name = ? AND wallet = ?`,
+  ).bind(name, wallet).run();
+  if (!taken.meta.changes) return false;
+  const { results } = await env.DB.prepare("SELECT id FROM messages WHERE mailbox = ?").bind(name).all();
+  const keys = results.map(({ id }) => objectKey(name, id));
+  for (let i = 0; i < keys.length; i += 1000) await env.MAIL.delete(keys.slice(i, i + 1000)); // R2 takes up to 1000 at once.
+  for (const table of ["messages", "replies", ...Object.keys(LOCKED), "approvals", "couriers", "own_addresses", "seal_inputs"]) {
+    await env.DB.prepare(`DELETE FROM ${table} WHERE mailbox = ?`).bind(name).run();
+  }
+  return true;
+}
 
 // The website's account page. Only the website's own address may read the answers in a browser.
 async function account(request, url, env) {
@@ -390,6 +455,14 @@ async function account(request, url, env) {
     if (!(await takeTurn(request, env, "session", SESSIONS_PER_DAY))) return answer({ error: "Too many sign-ins from this connection today. Try again tomorrow" }, 429);
     const { status, body } = await startSession((await request.json().catch(() => null)) ?? {}, env, tag);
     return answer(body, status);
+  }
+  if (request.method === "POST" && url.pathname === "/account/let-go") {
+    if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) return answer({ error: "Request is too large" }, 413);
+    if (!(await takeTurn(request, env, "let-go", LET_GO_PER_DAY))) return answer({ error: "Too many tries from this connection today. Try again tomorrow" }, 429);
+    const asked = (await request.json().catch(() => null)) ?? {};
+    const owner = await letGoOwner(asked, env);
+    if (!owner.wallet) return answer(owner.body, owner.status);
+    return (await letGo(asked.name, owner.wallet, env)) ? answer({ name: asked.name }) : answer({ error: "This agent changed hands. Reload the page" }, 409);
   }
   if (request.method === "GET" && url.pathname === "/account") {
     const wallet = await walletOf(request.headers.get("authorization"), env, tag);
@@ -440,59 +513,77 @@ async function hourly(env, time) {
   }
 }
 
+async function route(request, env) {
+  secretOf(env);
+  const url = new URL(request.url);
+  if (request.method === "GET" && url.pathname === "/stats") return stats(env);
+  const profile = request.method === "GET" && /^\/agents\/([a-z0-9-]{3,30})\.json$/.exec(url.pathname);
+  if (profile) return agentProfile(profile[1], env);
+  if (url.pathname === "/account" || url.pathname.startsWith("/account/")) return account(request, url, env);
+  if (url.pathname.startsWith("/approve/")) return phonePage(request, url, env);
+  if (url.pathname === "/telegram" && request.method === "POST") { const [status, body] = await telegramUpdate(env, request); return json(body, status); }
+  const open = request.method === "POST" && { "/claim": claim, "/payments": recordPayment }[url.pathname]; // Without an address of one's own.
+  const [, kind, id, ...rest] = url.pathname.split("/");
+  const own = (kind === "address" && !rest.length) || (["identity", "seal"].includes(kind) && id === undefined) || (kind === "transfer" && [undefined, "start", "ready", "accept"].includes(id) && !rest.length)
+    || (kind === "approvals" && /^[0-9a-f]{32}$/.test(id ?? "") && !rest.length) || (kind === "courier" && [undefined, "start"].includes(id) && !rest.length);
+  if (!open && !own && (!["messages", "replies", ...Object.keys(LOCKED)].includes(kind) || rest.length || (id !== undefined && !UUID.test(id)))) return json({ error: "Not found" }, 404);
+  const length = request.headers.get("content-length");
+  if (request.body && length === null) return json({ error: "Length is missing" }, 411);
+  const relocking = kind === "messages" && request.method === "PUT";
+  if (Number(length) > (relocking ? MAX_EMAIL_BYTES + 64 * 1024 : MAX_BODY_BYTES)) return json({ error: "Request is too large" }, 413);
+  if (open) return open(request, env);
+
+  const body = new Uint8Array(await request.arrayBuffer());
+  const agent = await authenticate(request, url, body, env);
+  if (!agent) return json({ error: "Not allowed" }, 401);
+  const mailbox = agent.name;
+  // The owner's page still sees why. Nothing else works until the wallet has room for it again.
+  // A hand-over still works, so an agent of a full wallet can go to one with room. While it runs, nothing but the
+  // owner's program has the transfer code, and it needs to read and lock again what is stored.
+  const relock = agent.handing && ["messages", ...Object.keys(LOCKED)].includes(kind) && ["GET", "PUT"].includes(request.method);
+  if (agent.stopped && !(kind === "identity" && request.method === "GET") && kind !== "transfer" && !relock) return json({ error: STOPPED, stopped: true }, 403);
+
+  if (kind === "identity") return identity(mailbox, request, url, body, env);
+  if (kind === "seal") return sealRoute(mailbox, request, body, env);
+  if (kind === "transfer") return transfer(mailbox, id, request, body, env);
+  if (kind === "approvals") { const [status, value] = await (request.method === "PUT" ? putApproval(env, mailbox, id, body) : request.method === "GET" ? getApproval(env, mailbox, id) : [404, { error: "Not found" }]); return json(value, status); }
+  if (kind === "courier") { const [status, value] = await (request.method === "POST" && id === "start" ? startCourier(env, mailbox) : request.method === "GET" && !id ? courierOf(env, mailbox) : request.method === "DELETE" && !id ? removeCourier(env, mailbox) : [404, { error: "Not found" }]); return json(value, status); }
+  if (own) return ownAddress(mailbox, id, body, request, env);
+  if (kind === "messages" && request.method === "GET") return id ? readMessage(mailbox, id, env) : listMessages(mailbox, url.searchParams, env);
+  if (kind === "messages" && request.method === "DELETE" && id) return deleteMessage(mailbox, id, env);
+  if (relocking && id) return relockMessage(mailbox, id, body, env);
+  if (kind === "replies" && request.method === "PUT" && id) return sendReply(mailbox, id, body, env);
+  if (Object.hasOwn(LOCKED, kind)) {
+    if (request.method === "GET" && !id) return listLocked(kind, mailbox, env);
+    if (request.method === "PUT" && id) return saveLocked(kind, mailbox, id, body, env);
+    if (request.method === "DELETE" && id) return deleteLocked(kind, mailbox, id, env);
+  }
+  return json({ error: "Not found" }, 404);
+}
+
+// The website talks to the same API as the owner's program, in the owner's browser. Every request about an agent is
+// still signed with that agent's keys, which only the owner's tab or computer has, so this lets nobody else in.
+// The account and phone pages answer with their own, narrower headers.
+const SITE_CORS = { "access-control-allow-headers": "content-type, x-mailbox, x-time, x-signature", "access-control-allow-methods": "GET, POST, PUT, DELETE", "access-control-expose-headers": "x-preview", "access-control-max-age": "600", vary: "origin" };
+const siteOrigin = (request, env) => { const origin = request.headers.get("origin"); return origin && (env.SITE_ORIGIN ?? "").split(",").includes(origin) ? origin : null; };
+const ownHeaders = (path) => path === "/account" || path.startsWith("/account/") || path.startsWith("/approve/");
+
 export default {
   async fetch(request, env) {
-    secretOf(env);
-    const url = new URL(request.url);
-    if (request.method === "GET" && url.pathname === "/stats") return stats(env);
-    const profile = request.method === "GET" && /^\/agents\/([a-z0-9-]{3,30})\.json$/.exec(url.pathname);
-    if (profile) return agentProfile(profile[1], env);
-    if (url.pathname === "/account" || url.pathname.startsWith("/account/")) return account(request, url, env);
-    if (url.pathname.startsWith("/approve/")) return phonePage(request, url, env);
-    if (url.pathname === "/telegram" && request.method === "POST") { const [status, body] = await telegramUpdate(env, request); return json(body, status); }
-    const open = request.method === "POST" && { "/claim": claim, "/payments": recordPayment }[url.pathname]; // Without an address of one's own.
-    const [, kind, id, ...rest] = url.pathname.split("/");
-    const own = (kind === "address" && !rest.length) || (["identity", "seal"].includes(kind) && id === undefined) || (kind === "transfer" && [undefined, "start", "ready", "accept"].includes(id) && !rest.length)
-      || (kind === "approvals" && /^[0-9a-f]{32}$/.test(id ?? "") && !rest.length) || (kind === "courier" && [undefined, "start"].includes(id) && !rest.length);
-    if (!open && !own && (!["messages", "replies", ...Object.keys(LOCKED)].includes(kind) || rest.length || (id !== undefined && !UUID.test(id)))) return json({ error: "Not found" }, 404);
-    const length = request.headers.get("content-length");
-    if (request.body && length === null) return json({ error: "Length is missing" }, 411);
-    const relocking = kind === "messages" && request.method === "PUT";
-    if (Number(length) > (relocking ? MAX_EMAIL_BYTES + 64 * 1024 : MAX_BODY_BYTES)) return json({ error: "Request is too large" }, 413);
-    if (open) return open(request, env);
-
-    const body = new Uint8Array(await request.arrayBuffer());
-    const agent = await authenticate(request, url, body, env);
-    if (!agent) return json({ error: "Not allowed" }, 401);
-    const mailbox = agent.name;
-    // The owner's page still sees why. Nothing else works until the wallet has room for it again.
-    // A hand-over still works, so an agent of a full wallet can go to one with room. While it runs, nothing but the
-    // owner's program has the transfer code, and it needs to read and lock again what is stored.
-    const relock = agent.handing && ["messages", ...Object.keys(LOCKED)].includes(kind) && ["GET", "PUT"].includes(request.method);
-    if (agent.stopped && !(kind === "identity" && request.method === "GET") && kind !== "transfer" && !relock) return json({ error: STOPPED, stopped: true }, 403);
-
-    if (kind === "identity") return identity(mailbox, request, url, body, env);
-    if (kind === "seal") return sealRoute(mailbox, request, body, env);
-    if (kind === "transfer") return transfer(mailbox, id, request, body, env);
-    if (kind === "approvals") { const [status, value] = await (request.method === "PUT" ? putApproval(env, mailbox, id, body) : request.method === "GET" ? getApproval(env, mailbox, id) : [404, { error: "Not found" }]); return json(value, status); }
-    if (kind === "courier") { const [status, value] = await (request.method === "POST" && id === "start" ? startCourier(env, mailbox) : request.method === "GET" && !id ? courierOf(env, mailbox) : request.method === "DELETE" && !id ? removeCourier(env, mailbox) : [404, { error: "Not found" }]); return json(value, status); }
-    if (own) return ownAddress(mailbox, id, body, request, env);
-    if (kind === "messages" && request.method === "GET") return id ? readMessage(mailbox, id, env) : listMessages(mailbox, url.searchParams, env);
-    if (kind === "messages" && request.method === "DELETE" && id) return deleteMessage(mailbox, id, env);
-    if (relocking && id) return relockMessage(mailbox, id, body, env);
-    if (kind === "replies" && request.method === "PUT" && id) return sendReply(mailbox, id, body, env);
-    if (Object.hasOwn(LOCKED, kind)) {
-      if (request.method === "GET" && !id) return listLocked(kind, mailbox, env);
-      if (request.method === "PUT" && id) return saveLocked(kind, mailbox, id, body, env);
-      if (request.method === "DELETE" && id) return deleteLocked(kind, mailbox, id, env);
-    }
-    return json({ error: "Not found" }, 404);
+    const origin = siteOrigin(request, env);
+    const path = new URL(request.url).pathname;
+    if (ownHeaders(path)) return route(request, env);
+    if (request.method === "OPTIONS") return new Response(null, { status: origin ? 204 : 403, headers: origin ? { ...SITE_CORS, "access-control-allow-origin": origin } : {} });
+    const response = await route(request, env);
+    if (!origin) return response;
+    const shared = new Response(response.body, response);
+    for (const [key, value] of Object.entries({ ...SITE_CORS, "access-control-allow-origin": origin })) shared.headers.set(key, value);
+    return shared;
   },
 
   async scheduled(controller, env, ctx) {
     ctx.waitUntil(hourly(env, controller.scheduledTime));
   },
-
 
   async email(message, env) {
     if (message.rawSize > MAX_EMAIL_BYTES) return message.setReject("Message is too large");
@@ -509,7 +600,7 @@ export default {
     const mailbox = domain === env.MAIL_DOMAIN
       ? await env.DB.prepare(
         `SELECT name, box_key, COUNT(id) AS total, COALESCE(SUM(size), 0) AS bytes, COALESCE(SUM(sender = ?2), 0) AS same
-         FROM mailboxes LEFT JOIN messages ON mailbox = name WHERE name = ?1 GROUP BY name`,
+         FROM mailboxes LEFT JOIN messages ON mailbox = name WHERE name = ?1 AND ${OWNED} GROUP BY name`,
       ).bind(name, sender).first()
       : null;
     if (!mailbox) return message.setReject("Address not found");

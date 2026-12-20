@@ -4,7 +4,8 @@
 import { rmSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { createBrowser } from "./browser.mjs";
-import { ownAddress, phoneQuestions, seal } from "./client.mjs";
+import { ownAddress, phoneQuestions, seal, settings } from "./client.mjs";
+import { cleanJob } from "./jobs.mjs";
 import { askPhone } from "./phone.mjs";
 import { createDesk, isLocked, makeFolder, showPage, socketPath } from "./home.mjs";
 import { allAgents, startPage } from "./page.mjs";
@@ -16,6 +17,16 @@ const MAX_LINE = 1_000;
 
 // An address on the owner's domain counts only once email to it has arrived and the agent can answer from there.
 const findOwnEmail = (mailbox) => ownAddress.read(mailbox).then((own) => { mailbox.ownEmail = own.canReply && own.arrived ? own.address : undefined; }, () => {});
+
+// The role may have been changed on the website or on another computer, and the newer choice wins. Only a record that
+// opens with this agent's keys counts, and an older copy that the server could send back again is ignored.
+async function followRole(mailbox) {
+  const saved = await settings.read(mailbox).catch(() => null);
+  const job = cleanJob(saved?.job);
+  const desk = createDesk(mailbox);
+  if (job && Number.isInteger(saved.at) && saved.at > desk.jobAt()) desk.setJob(job, saved.at);
+}
+const catchUp = (mailbox) => Promise.all([findOwnEmail(mailbox), followRole(mailbox)]);
 
 // Everything after this line stays in the connection, for whoever reads on.
 function firstLine(socket) {
@@ -61,7 +72,7 @@ export async function startHost({ open = showPage, browserFor = createBrowser } 
     const mailbox = mailboxes.get(agent);
     if (!mailbox) return socket.end(`${JSON.stringify({ error: `${agent} is not on this computer. Run "valid open" to bring it back.` })}\n`);
     // A slow server must not hold up the AI app.
-    if (!isLocked(mailbox)) await Promise.race([findOwnEmail(mailbox), new Promise((late) => setTimeout(late, 3_000))]);
+    if (!isLocked(mailbox)) await Promise.race([catchUp(mailbox), new Promise((late) => setTimeout(late, 3_000))]);
     if (socket.destroyed) return; // The AI app did not wait for the answer.
     const base = createDesk(mailbox);
     // Each new line of the activity log goes to the server as one hash, for the hourly seal.
@@ -91,7 +102,7 @@ export async function startHost({ open = showPage, browserFor = createBrowser } 
     welcome(socket).catch(() => socket.destroy());
   });
   await listen(server, socketPath());
-  page = await startPage({ mailboxes, onUnlock: findOwnEmail, waitingFor: (mailbox) => waiting.get(mailbox.address) ?? 0 });
+  page = await startPage({ mailboxes, onUnlock: catchUp, waitingFor: (mailbox) => waiting.get(mailbox.address) ?? 0 });
   return { page, close: async () => { page.close(); server.close(); await Promise.all([...working].map((stop) => stop())); } };
 }
 

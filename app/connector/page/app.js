@@ -68,47 +68,53 @@ const day = new Intl.DateTimeFormat("en-US", { weekday: "long", day: "numeric", 
 const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
 const when = (time) => (new Date(time).toDateString() === new Date().toDateString() ? clock.format(new Date(time)) : new Intl.DateTimeFormat("en-US", { day: "numeric", month: "short" }).format(new Date(time)));
 
-// ---------- A new agent, one step at a time: wallet, name, access, recovery code
+// ---------- A new agent, one step at a time: wallet, name, access, Valid code
 
 const wallets = new Map();
 addEventListener("eip6963:announceProvider", ({ detail }) => { wallets.set(detail.info.uuid, detail); document.dispatchEvent(new Event("wallets")); });
 
 const CUSTOM = "Custom role";
 const titleOf = (all, role) => (typeof role === "string" ? all.roles.find(({ id }) => id === role)?.title : role?.title) ?? "Read only";
-const NONE = { access: {}, delete: false, orders: false };
-const tableOf = (all, role) => (typeof role === "string" ? all.roles.find(({ id }) => id === role) : role) ?? NONE;
-const canChange = (all, role) => { const t = tableOf(all, role); return ["email", "logins", "websites"].some((id) => t.access?.[id] === "write") || Boolean(t.delete); };
-const LEVEL_NAMES = { off: "Off", read: "Read", write: "Read & write" };
+// The ticked boxes of a role. The server sends custom roles already as a list.
+const allowOf = (all, role) => (typeof role === "string" ? all.roles.find(({ id }) => id === role)?.allow : role?.allow) ?? [];
+const itemsOf = (all) => all.permissions.flatMap(({ id: group, items }) => items.map((item) => ({ ...item, group })));
+// A box that needs another one sends, saves or removes something, and each of those asks the owner first.
+// Notes are the exception: they are saved without asking, and only the owner deletes them.
+const canChange = (all, role) => {
+  const have = new Set(allowOf(all, role));
+  return itemsOf(all).some(({ id, needs, group }) => needs && group !== "memory" && have.has(id));
+};
+const boxId = (id) => `perm-${id.replace(".", "-")}`;
+// Unticking a box also unticks what needs it: no replying without reading, no paying without posting.
+function tidyAllow(all, wanted) {
+  const kept = new Set();
+  for (const { id, needs } of itemsOf(all)) if (wanted.has(id) && (!needs || kept.has(needs))) kept.add(id);
+  return [...kept];
+}
 
-// The ready-made roles, and under them what each part is allowed: off, read, or read and write. Changing the table makes it a custom role.
+// The ready-made roles tick boxes, like a permission list for an API token. Changing a box makes it a custom role.
 function rolePicker(all, role, onchange) {
   const node = el("div.roles");
   function draw(focus) {
     const custom = typeof role !== "string";
-    const have = tableOf(all, role);
-    const level = (id) => have.access?.[id] ?? "off";
+    const have = new Set(allowOf(all, role));
     const choose = (next, back) => { role = next; draw(back); onchange(role); };
-    const change = (patch, back) => {
-      const access = Object.fromEntries(all.areas.map(({ id }) => [id, level(id)]));
-      const next = { title: custom ? role.title : CUSTOM, access: { ...access, ...patch.access }, delete: patch.delete ?? Boolean(have.delete), orders: patch.orders ?? Boolean(have.orders) };
-      if (next.access.websites !== "write") next.orders = false;
-      choose(next, back);
+    const tick = (id, on, back) => {
+      const wanted = new Set(have);
+      if (on) wanted.add(id); else wanted.delete(id);
+      choose({ title: custom ? role.title : CUSTOM, allow: tidyAllow(all, wanted) }, back);
     };
     const name = el("input", { id: "role", maxLength: 24, autocomplete: "off", value: custom ? role.title : "", onchange: () => { role = { ...role, title: name.value.trim() || CUSTOM }; onchange(role); } });
     const pick = ({ id, title, about }) => el("label", {},
-      el("input", { type: "radio", name: "role", id: `role-${id}`, checked: custom ? id === "custom" : id === role, onchange: () => choose(id === "custom" ? { title: CUSTOM, access: Object.fromEntries(all.areas.map((a) => [a.id, level(a.id)])), delete: Boolean(have.delete), orders: Boolean(have.orders) } : id, `role-${id}`) }), el("b", {}, title), el("span", {}, about));
-    const area = ({ id, title, read, write }) => el("fieldset.area", {}, el("legend", {}, title),
-      el("div.levels", {}, all.levels.map((l) => el("label", {},
-        el("input", { type: "radio", name: `access-${id}`, id: `access-${id}-${l}`, checked: level(id) === l, onchange: () => change({ access: { [id]: l } }, `access-${id}-${l}`) }), LEVEL_NAMES[l]))),
-      el("small", {}, { off: "Not allowed.", read, write: `${read} ${write}` }[level(id)]));
-    const websitesWrite = level("websites") === "write";
-    const flip = ({ id, title, about }) => el("label", {},
-      el("input", { type: "checkbox", id: `switch-${id}`, checked: id === "orders" ? websitesWrite && Boolean(have.orders) : Boolean(have[id]), disabled: id === "orders" && !websitesWrite, onchange: ({ target }) => change({ [id]: target.checked }, `switch-${id}`) }),
+      el("input", { type: "radio", name: "role", id: `role-${id}`, checked: custom ? id === "custom" : id === role, onchange: () => choose(id === "custom" ? { title: CUSTOM, allow: [...have] } : id, `role-${id}`) }), el("b", {}, title), el("span", {}, about));
+    const box = ({ id, title, about, needs }) => el("label", {},
+      el("input", { type: "checkbox", id: boxId(id), checked: have.has(id), disabled: Boolean(needs) && !have.has(needs), onchange: ({ target }) => tick(id, target.checked, boxId(id)) }),
       el("b", {}, title), el("span", {}, about));
+    const group = ({ id, title, items }) => el("fieldset.jobs.can", { id: `group-${id}` }, el("legend", {}, title), items.map(box));
     node.replaceChildren(...[
-      el("fieldset.jobs", {}, el("legend", {}, "Role"), all.roles.map(pick), pick({ id: "custom", title: "Custom", about: "You name the role and set what is allowed." })),
+      el("fieldset.jobs", {}, el("legend", {}, "Role"), all.roles.map(pick), pick({ id: "custom", title: "Custom", about: "You name the role and tick what is allowed." })),
       custom && el("label", { htmlFor: "role" }, "Role name"), custom && name,
-      el("div.access", {}, el("h3", {}, "Access"), all.areas.map(area), el("fieldset.jobs.can", {}, el("legend", {}, "Also"), all.switches.map(flip))),
+      el("div.access", {}, el("h3", {}, "Permissions"), all.permissions.map(group)),
     ].filter(Boolean));
     if (focus) node.querySelector(`#${focus}`).focus();
   }
@@ -235,14 +241,14 @@ function setup(all) {
     go(step(1, "Name your agent."), el("p.lead", {}, "The name goes on your agent's card and in the email address."),
       el("label", { htmlFor: "name" }, "Agent name"), el("div.named", {}, input, el("span", {}, `@${domain}`)), el("div", {}, next),
       el("details", {}, el("summary", {}, "Bring back an agent you already have"),
-        el("p.small", {}, "Type the agent's name above and enter the recovery code you saved."), el("label", { htmlFor: "code" }, "Recovery code"), code,
+        el("p.small", {}, "Type the agent's name above and enter the Valid code you saved."), el("label", { htmlFor: "code" }, "Valid code"), code,
         button("Bring back", async () => {
           named();
-          if (!code.value.trim()) { code.focus(); throw new Error("Enter the recovery code"); }
+          if (!code.value.trim()) { code.focus(); throw new Error("Enter the Valid code"); }
           access(code.value.trim());
         })),
       el("details", {}, el("summary", {}, "Receive an agent from another wallet"),
-        el("p.small", {}, "Type the agent's name above and the transfer code the old owner gave you. The email, logins and memory come with it, and you get a recovery code of your own."),
+        el("p.small", {}, "Type the agent's name above and the transfer code the old owner gave you. The email, logins and memory come with it, and you get a Valid code of your own."),
         el("label", { htmlFor: "handed" }, "Transfer code"), handed,
         button("Receive", async () => {
           named();
@@ -259,7 +265,7 @@ function setup(all) {
     input.focus();
   }
 
-  // 3. What the agent may do. Then one signature claims the address, or the recovery code opens the one that exists.
+  // 3. What the agent may do. Then one signature claims the address, or the Valid code opens the one that exists.
   function access(recovery) {
     const name = slug();
     const asking = el("div.pay", { hidden: true });
@@ -311,7 +317,7 @@ async function showCode(name) {
   const last = code.split("-").at(-1);
   const typed = el("input", { id: "typed", autocomplete: "off", spellcheck: false });
   app.replaceChildren(el("main.code", {}, brand(),
-    step(3, "Save your recovery code."),
+    step(3, "Save your Valid code."),
     el("p.lead", {}, `On a new computer, you need this code and your wallet to get ${name} back. Without the code, the email, logins and memory stay locked for good. We can't open them either.`),
     ...codeBox(code, name),
     el("label", { htmlFor: "typed" }, "Saved it? Type the last 5 characters of the code"), typed,
@@ -321,7 +327,7 @@ async function showCode(name) {
     })));
   app.querySelector("h1").focus(); scrollTo(0, 0);
 }
-const codeBox = (code, name, kind = "recovery code", about = "You need this code and your wallet. Keep it private.") => [el("p.secret", {}, code), el("div.files", {},
+const codeBox = (code, name, kind = "Valid code", about = "You need this code and your wallet. Keep it private.") => [el("p.secret", {}, code), el("div.files", {},
   button("Copy", () => navigator.clipboard.writeText(code), "line"),
   button("Save as a file", async () => {
     const link = el("a", { href: URL.createObjectURL(new Blob([`Valid ${kind} for ${name}\n\n${code}\n\n${about}\n`])), download: `valid-${kind.replace(/ /g, "-")}-${name}.txt` });
@@ -653,14 +659,14 @@ function desk(state, all) {
   const recovery = el("details", { ontoggle: async () => {
     if (!recovery.open || recovery.children.length > 1) return;
     await api("code").then(({ code }) => recovery.append(el("p", {}, "With your wallet, this opens everything on a new computer. Keep it private."), ...codeBox(code, state.name)), (error) => recovery.append(el("p.problem", {}, error.message)));
-  } }, el("summary", {}, "Show recovery code"));
+  } }, el("summary", {}, "Show Valid code"));
   const typed = el("input", { id: "gone", autocomplete: "off", placeholder: state.address });
   app.replaceChildren(el("div.desk", {},
     el("aside", {}, brand(), others, el("div.card", {}, canvas), says, stop, work, chainId,
       recovery,
       onPhone(state),
       handOff(state),
-      el("details", {}, el("summary", {}, "Remove from this computer"), el("p", {}, "The email, logins and memory stay stored and locked. Your wallet and the recovery code bring them back. Save the code first."),
+      el("details", {}, el("summary", {}, "Remove from this computer"), el("p", {}, "The email, logins and memory stay stored and locked. Your wallet and the Valid code bring them back. Save the code first."),
         el("label", { htmlFor: "gone" }, "Type the address to remove it"), typed, button("Remove", async () => { await api("forget", { address: typed.value.trim() }); look(""); await begin(); }, "line")),
       // The website shows this page with sample agents, where nothing is locked.
       !all.setup && el("details", {}, el("summary", {}, "Lock Valid"), el("p", {}, "Your agents stop until you sign with your wallet again. Valid also locks when you restart the computer."), button("Lock now", async () => { await api("lock", {}); session = ""; await begin(); }, "line"))),

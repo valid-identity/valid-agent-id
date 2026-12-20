@@ -1,6 +1,6 @@
 {
   "name": "valid-agent-id",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "mcpName": "io.github.valid-identity/valid",
   "description": "An ID for your AI agent: its own email address, saved logins, 2FA codes and memory, owned by your wallet. MCP server for Claude, Codex and Cursor.",
   "license": "MIT",
@@ -21,7 +21,7 @@
     "test": "node --test test/*.test.mjs",
     "check": "node scripts/check.mjs",
     "check:claude": "node scripts/claude-check.mjs",
-    "check:site": "node scripts/site-check.mjs",
+    "check:web": "node scripts/web-check.mjs",
     "check:codex": "node scripts/codex-check.mjs",
     "card": "node scripts/copy-card.mjs",
     "open": "node connector/index.mjs open",

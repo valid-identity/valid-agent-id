@@ -11,11 +11,11 @@ import QRCode from "qrcode";
 import { connectFor } from "./connect.mjs";
 import { newPhoneKey, pairLink } from "./phone.mjs";
 import { SafeError } from "./browser.mjs";
-import { addLogin, courier, deleteEmails, deleteLogin, deleteNote, downloadAttachment, identity, isMine, listEmails, listLogins, MAX_NOTE, ownAddress, readEmail, recall, relockAll, remember, seal, transfer } from "./client.mjs";
+import { addLogin, courier, settings, deleteEmails, deleteLogin, deleteNote, downloadAttachment, identity, isMine, listEmails, listLogins, MAX_NOTE, ownAddress, readEmail, recall, relockAll, remember, seal, transfer } from "./client.mjs";
 import { createDesk, forgetMailbox, listAgents, lockedMailbox, lockMailbox, saveMailbox, unfinishedPayment, unlockMailbox } from "./home.mjs";
 import { arrivedToday, today } from "./today.mjs";
 import { DAILY } from "./trusted.mjs";
-import { AREAS, cleanJob, LEVELS, ROLES, STEPS, SWITCHES } from "./jobs.mjs";
+import { cleanJob, PERMISSIONS, ROLES, STEPS } from "./jobs.mjs";
 
 const MAX_BODY = 64 * 1024;
 const TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml", png: "image/png", webp: "image/webp", woff2: "font/woff2" };
@@ -132,31 +132,31 @@ export async function startPage({ mailboxes = allAgents(), onUnlock = () => {}, 
   const about = (mailbox) => {
     const desk = createDesk(mailbox);
     const handover = desk.saved("handover");
-    return { name: mailbox.name, address: mailbox.address, job: desk.job(), paused: desk.paused(), connectedAt: desk.metAt(), connect: connectFor(mailbox),
+    return { name: mailbox.name, address: mailbox.address, job: cleanJob(desk.job()) ?? "researcher", paused: desk.paused(), connectedAt: desk.metAt(), connect: connectFor(mailbox),
       ...(handover && { handover: { to: handover.to, ready: Boolean(handover.ready), agentId: handover.agentId ?? null, registry: handover.registry, chain: handover.chain, from: handover.from } }), ...(desk.saved("relockFrom") && { relocking: true }) };
   };
 
   const actions = {
     "GET state": (body, query, agent, session) => {
       const mine = [...mailboxes.values()].filter(({ address }) => sessions.get(session)?.has(address));
-      return { domain: DOMAIN, unlock: unlockMessage(DOMAIN), steps: STEPS, roles: ROLES, areas: AREAS, switches: SWITCHES, levels: LEVELS, free: FREE_AGENTS, agents: mine.map(about), locked: mailboxes.size - mine.length };
+      return { domain: DOMAIN, unlock: unlockMessage(DOMAIN), steps: STEPS, roles: ROLES, permissions: PERMISSIONS, free: FREE_AGENTS, agents: mine.map(about), locked: mailboxes.size - mine.length };
     },
     "POST unlock": ({ signature }, query, agent, session) => ({ session: signIn(text(signature, "The signature"), session) }),
     "POST lock": () => { sessions.clear(); for (const mailbox of mailboxes.values()) lockMailbox(mailbox); return {}; },
 
-    // The first signature and the recovery code make the keys. Both stay here. With a code, the owner is
+    // The first signature and the Valid code make the keys. Both stay here. With a code, the owner is
     // back on a new computer. Without one it is a new address, with a new code.
     "POST setup/keys": async ({ name, wallet, signature, code, job, publicId = true }, query, agent, session) => {
       const back = typeof code === "string" && code.trim() !== "";
       const used = back ? code.trim() : newRecoveryCode();
       let keys;
-      try { keys = keysFromSignature(text(signature, "The signature"), used); } catch { throw new SafeError("This is not a recovery code. It has 30 letters and numbers"); }
+      try { keys = keysFromSignature(text(signature, "The signature"), used); } catch { throw new SafeError("This is not a Valid code. It has 30 letters and numbers"); }
       const setup = { server: SERVER, name: text(name, "The name", 30).toLowerCase(), job: jobIn(job), code: used, signature, ...keys };
       setup.address = `${setup.name}@${DOMAIN}`;
       if (mailboxes.has(setup.address)) throw new SafeError(`${setup.address} is already on this computer`);
       if (back) {
         if (await isMine(setup)) return keep(setup, session);
-        throw new SafeError("This name, wallet and recovery code do not belong together");
+        throw new SafeError("This name, wallet and Valid code do not belong together");
       }
       pending = { ...setup, wallet: text(wallet, "The wallet", 60), issuedAt: Date.now(), publicId: publicId !== false };
       return { claim: claimMessage({ domain: DOMAIN, ...pending }) };
@@ -169,7 +169,12 @@ export async function startPage({ mailboxes = allAgents(), onUnlock = () => {}, 
       const { address, packs, hold, error } = await post("/claim", { name, boxKey, authKey, issuedAt, wallet, publicId, signature: text(signature, "The signature") });
       if (packs) return { packs, ...(hold && { hold }) };
       if (!address) throw Object.assign(new SafeError(error ?? "The server did not answer"), { hold });
-      return keep({ ...pending, address }, session);
+      const kept = keep({ ...pending, address }, session);
+      const mailbox = mailboxes.get(kept.address);
+      const desk = createDesk(mailbox);
+      desk.setJob(desk.job());
+      await settings.save(mailbox, { job: desk.job(), at: desk.jobAt() }).catch(() => {});
+      return kept;
     },
     "POST setup/paid": async ({ tx }) => {
       if (tx !== undefined) unfinishedPayment.keep(text(tx, "The payment", 66));
@@ -215,7 +220,14 @@ export async function startPage({ mailboxes = allAgents(), onUnlock = () => {}, 
       const arrived = await arrivedToday((before) => listEmails(mailbox, { before, limit: 50 })).catch(() => undefined);
       return { ...today(createDesk(mailbox).activity(Infinity)), ...(arrived === undefined ? {} : { arrived }), waiting: waitingFor(mailbox) };
     },
-    "POST job": ({ job }, query, agent) => { const clean = jobIn(job); createDesk(needed(agent)).setJob(clean); return { job: clean }; },
+    // Saved on the server too, locked, so the website shows it. The agent keeps working with it here if that fails.
+    "POST job": async ({ job }, query, agent) => {
+      const mailbox = needed(agent);
+      const desk = createDesk(mailbox);
+      desk.setJob(jobIn(job));
+      await settings.save(mailbox, { job: desk.job(), at: desk.jobAt() }).catch(() => {});
+      return { job: desk.job() };
+    },
     "POST pause": ({ paused }, query, agent) => { createDesk(needed(agent)).pause(paused === true); return { paused: paused === true }; },
     // The old owner names the wallet. The agent stops at once, because its keys are about to change.
     "POST transfer/start": async ({ to }, query, agent) => {
