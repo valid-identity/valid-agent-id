@@ -83,6 +83,16 @@ The encryption code is in [`app/src/crypto.mjs`](app/src/crypto.mjs) and uses th
 | ID on Robinhood Chain | Free, paid by Valid. Made after the agent is first used, then moved to your wallet. You can turn it off until then |
 | Hourly seal on Robinhood Chain | Free, paid by Valid. One transaction an hour covers every agent that changed |
 
+## Token
+
+`$VALID` on Robinhood Chain, launched on Pons: `0xe945d89526906e2a5282b2cddec212e7d1947f23`
+
+Check it on [Blockscout](https://robinhoodchain.blockscout.com/token/0xe945d89526906e2a5282b2cddec212e7d1947f23),
+[GeckoTerminal](https://www.geckoterminal.com/robinhood/tokens/0xe945d89526906e2a5282b2cddec212e7d1947f23), [DEX Screener](https://dexscreener.com/robinhood/0xe945d89526906e2a5282b2cddec212e7d1947f23) or [Pons](https://ponsfamily.com/launchpad/0xe945d89526906e2a5282b2cddec212e7d1947f23).
+This is the only contract. The same address is on [valididentity.pro/token](https://valididentity.pro/token/) and in [@validforagents](https://x.com/validforagents)'s bio.
+
+Holding `$VALID` adds free agents to the wallet that holds it: 2 for 1,000,000, 5 for 5,000,000 and 10 for 10,000,000, the last two with replies from your own domain. Valid reads the balance on Robinhood Chain; the tokens stay in your wallet.
+
 ## Local development
 
 Requirements: Node 22.14 or newer, and Google Chrome for the page checks. No wallet, keys or real email are needed: the program runs against a local server with sample agents. `app/local.env` points a copy of the repository at that local server. The npm package doesn't carry it, so `npx valid-agent-id` uses the live service.
