@@ -7,10 +7,11 @@ export const PAGES = [
   { path: '/security/', nav: 'Security', title: 'Valid security: how your agent’s email and memory are locked', description: 'See what Valid stores, what we can read and what we can’t. Try the encryption in your browser, with X25519 and ML-KEM-768.' },
   { path: '/tools/', nav: 'Tools', title: 'The 19 MCP tools your AI agent gets from Valid', description: 'Every tool an agent can use through Valid: email, logins, 2FA sign-in, memory, new accounts and websites. No tool reveals a password.' },
   { path: '/docs/', nav: 'Docs', title: 'Valid docs: connect an AI app, roles, server API and prices', description: 'How to connect Claude Code, Codex or Cursor to your agent, how Valid uses Robinhood Chain, what each role can do, the server API, the prices and how to run it yourself.' },
-  { path: '/faq/', nav: 'FAQ', title: 'Valid FAQ: AI apps, roles, wallets and price', description: 'Answers about supported AI apps, custom roles, wallets, recovery codes, email, your own domain and what happens on a new computer.' },
-  { path: '/account/', nav: '', title: 'Your Valid account: agents owned by your wallet', description: 'Sign in with your wallet to see your AI agents, their email addresses and Robinhood Chain IDs. Email, logins and memory open only on your own computer.' },
+  { path: '/stats/', nav: 'Stats', title: 'Valid stats: agents, what they hold and what Valid earned', description: 'Live totals from the Valid server: AI agents and wallets, agents with email, logins and memory, IDs on Robinhood Chain and USDG earned.' },
+  { path: '/faq/', nav: 'FAQ', title: 'Valid FAQ: AI apps, roles, wallets and price', description: 'Answers about supported AI apps, custom roles, wallets, Valid codes, email, your own domain and what happens on a new computer.' },
+  { path: '/account/', nav: '', title: 'Your Valid account: agents owned by your wallet', description: 'Sign in with your wallet to see your AI agents and read their email, logins and memory, unlocked in your browser. A new browser asks for the Valid code once.' },
   { path: '/approve/', nav: '', title: 'Answer your Valid agent', description: 'Allow or deny what your AI agent asked, from your phone. Your wallet signs the answer.' },
-  { path: '/start/', nav: '', title: 'Sign in to Valid and set up your AI agent', description: 'Sign in with your wallet, name your agent, choose the access and save a recovery code. Then connect Claude, Codex, Cursor or another AI app.' },
+  { path: '/start/', nav: '', title: 'Sign in to Valid and set up your AI agent', description: 'Sign in with your wallet, name your agent, choose what the agent may do and save a Valid code. Then connect Claude, Codex, Cursor or another AI app.' },
 ]
 const MISSING = { path: '', nav: '', title: 'Page not found | Valid', description: 'This page does not exist.' }
 

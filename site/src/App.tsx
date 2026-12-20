@@ -9,20 +9,22 @@ import Field from './Field.tsx'
 import Home, { Hero } from './Home.tsx'
 import Permissions from './Permissions.tsx'
 import { PAGES, pageAt } from './meta.ts'
-import { agents } from './sample.ts'
 import Security from './Security.tsx'
+import { kept } from './session.ts'
 import Setup from './Setup.tsx'
+import Stats from './Stats.tsx'
 import Tools from './Tools.tsx'
 
 const Faq = () => <section className="first"><div className="wrap narrow">{ASKED.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div></section>
 
 const VIEWS: Record<string, [title: string, lead: string, body: ComponentType]> = {
   '/permissions/': ['Your agent asks. You decide.', 'Your agent works inside your AI app. Before signing in, sending or changing anything, a window opens on your computer and waits for your answer.', Permissions],
-  '/security/': ['You hold the only key.', 'Stored email, logins and memory are locked with keys made from your wallet and your recovery code. We have neither.', Security],
+  '/security/': ['You hold the only key.', 'Stored email, logins and memory are locked with keys made from your wallet and your Valid code. We have neither.', Security],
   '/tools/': ['19 tools. None of them reveal a password.', 'Valid plugs into your AI app as an MCP server, the standard way to give an AI new abilities. Your agent’s role decides which of these are switched on.', Tools],
   '/docs/': ['Docs', 'Connect an AI app, pick a role, and see what the program sends to the server.', Docs],
-  '/account/': ['Your account', 'The agents your wallet owns. Names, addresses and counts only: what is inside opens on your own computer.', Account],
+  '/account/': ['Your account', 'The agents your wallet owns. Open an agent to read the email, logins and memory. A browser that opened it before needs only your wallet. A new browser asks for the Valid code once.', Account],
   '/approve/': ['Answer your agent.', 'Questions from your agent open here, in your wallet app’s browser. Your wallet signs the answer, and your computer checks it.', Approve],
+  '/stats/': ['Valid in numbers.', 'Live totals from the Valid server: the agents, what they hold, and what Valid has earned. Nobody is named.', Stats],
   '/faq/': ['Questions and answers', 'Still wondering about something? Start here.', Faq],
 }
 
@@ -32,8 +34,8 @@ export default function App({ path }: { path: string }) {
   const home = page.path === '/'
   const start = page.path === '/start/'
   const agent = toAgent('')
-  const [known, setKnown] = useState(false)
-  useEffect(() => setKnown(agents().length > 0), []) // Only the browser knows, so not in the built page.
+  const [signedIn, setSignedIn] = useState(false)
+  useEffect(() => setSignedIn(Boolean(kept())), [path]) // Only the browser knows, so not in the built page.
   return (
     <>
       <div className="hero">
@@ -43,13 +45,13 @@ export default function App({ path }: { path: string }) {
             <Brand />
             <nav aria-label="Main">{PAGES.filter((p) => p.nav).map((p) => <a key={p.path} href={p.path} aria-current={p === page ? 'page' : undefined}>{p.nav}</a>)}</nav>
             <Social />
-            {known ? <a className="btn" href="/dashboard/">Dashboard</a> : <a className="btn" href="/start/">Sign in</a>}
+            {signedIn ? <a className="btn" href="/account/">Account</a> : <a className="btn" href="/start/">Sign in</a>}
           </header>
           {home ? <Hero /> : start ? <Setup /> : <div className="top"><h1>{title}</h1><p className="lead">{lead}</p></div>}
         </div>
       </div>
       <main>{home ? <Home /> : !start && <Body />}</main>
-      {!start && (
+      {!start && page.path !== '/account/' && (
         <div className="close">
           <Field agent={agent} />
           <div className="wrap"><h2>Give your agent a name.</h2><a className="btn" href="/start/">Get started</a></div>
