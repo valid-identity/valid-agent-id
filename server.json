@@ -3,7 +3,7 @@
   "name": "io.github.valid-identity/valid",
   "title": "Valid",
   "description": "An ID for your AI agent: an email address, logins, 2FA codes and memory. You approve each sign-in.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "websiteUrl": "https://valididentity.pro",
   "repository": {
     "url": "https://github.com/valid-identity/valid-agent-id",
@@ -22,7 +22,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "valid-agent-id",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

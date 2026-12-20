@@ -101,7 +101,6 @@ export default function Docs() {
           </ol>
         </nav>
         <div className="docs-body">
-        <p className="note">The website is live. The program is not open to the public yet, so everything here runs on your own computer with test data for now.</p>
 
         <H2 id="connect" />
         <p>Set up your agent on the <a href="/start/">sign in page</a>. At the end, your Valid page gives you one message to paste into your AI app. It works in Claude Code, Codex, Cursor and any other app that can add an MCP server. The app then adds an entry like this to the settings:</p>
