@@ -9,18 +9,17 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { encodeAbiParameters, keccak256, toBytes } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { readsChain, receiptOf } from "./pay.mjs";
-import { broadcast, sign } from "./sponsor.mjs";
+import { broadcast, sign, sponsorKey } from "./sponsor.mjs";
 
 const HOUR_MS = 60 * 60_000;
 const LOST_MS = HOUR_MS; // A seal not in a block after an hour is sent again, with the same root.
-const KEY = /^0x[0-9a-f]{64}$/i;
 const HEAD = /^[0-9a-f]{64}$/;
 const ZERO = `0x${"0".repeat(64)}`;
 // The first four bytes of every seal, so anyone can tell Valid's seals from other transactions of the wallet.
 export const MARK = keccak256(toBytes("valid-seal-v1")).slice(0, 10);
 
 // Needs the same wallet as the IDs, but no server address.
-export const sealing = (env) => KEY.test(env.SPONSOR_KEY ?? "") && readsChain(env);
+export const sealing = (env) => Boolean(sponsorKey(env)) && readsChain(env);
 export const hourOf = (time) => Math.floor(time / HOUR_MS);
 
 export const leafOf = ({ mailbox, hour, log, memory }) =>
@@ -70,7 +69,7 @@ export const memoryChanged = (env, mailbox) =>
 // Every hour, after the IDs. Agents whose log or memory changed since their last leaf get a new one.
 export async function sealHour(env, now = Date.now()) {
   if (!sealing(env)) return;
-  const account = privateKeyToAccount(env.SPONSOR_KEY);
+  const account = privateKeyToAccount(sponsorKey(env));
   await resend(env, account, now);
   const hour = hourOf(now);
   if (await env.DB.prepare("SELECT 1 FROM seals WHERE hour = ?").bind(hour).first()) return;
