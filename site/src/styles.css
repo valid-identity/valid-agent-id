@@ -290,8 +290,15 @@ fieldset{border:0;margin:0 0 24px;padding:0}legend{padding:0;margin-bottom:8px;f
 .ca-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:0 0 18px}
 .ca-line button{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:1.5px solid var(--hero-ink);background:var(--hero-field);color:var(--hero-ink);font:500 14px var(--mono);cursor:pointer}
 .ca-line button:focus-visible{outline:3px solid var(--deep);outline-offset:3px}.ca-line code{font:inherit}
-.ca-line span{font:500 14px var(--mono);color:var(--hero-ink)}.ca-line a{color:var(--hero-ink)}
-.token .ca-full{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 16px;background:var(--panel);border:1px solid var(--line)}
-.token .ca-full code{flex:1 1 20rem;font:600 15px/1.6 var(--mono);color:var(--lit);overflow-wrap:anywhere}
-.token .token-links{display:flex;flex-wrap:wrap;gap:10px 22px;padding:0;list-style:none}.token .token-links a{color:var(--lit)}
-.token p a{color:var(--lit)}.token .ca-full{margin-bottom:18px}
+.ca-line svg{flex:none}
+.token .ca-full{display:flex;align-items:center;gap:14px;width:100%;min-height:52px;padding:14px 16px;background:var(--panel);border:1px solid var(--line);color:var(--lit);text-align:left;cursor:pointer}
+.token .ca-full:focus-visible{outline:3px solid var(--lit);outline-offset:3px}.token .ca-full svg{flex:none;margin-left:auto}
+.token .ca-full code{font:600 15px/1.6 var(--mono);overflow-wrap:anywhere}
+.token h2{margin:34px 0 12px;font-size:20px}
+.token .token-links{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:10px;padding:0;margin:0;list-style:none}
+.token .token-links a{display:flex;align-items:center;gap:14px;min-height:64px;padding:12px 14px;background:var(--panel);border:1px solid var(--line);color:var(--text);text-decoration:none}
+.token .token-links a:hover{border-color:var(--lit)}.token .token-links a:focus-visible{outline:3px solid var(--lit);outline-offset:2px}
+.token .token-links .logo{display:grid;place-items:center;flex:none;width:40px;height:40px;background:#fff;border-radius:8px}.token .token-links img{width:22px;height:22px;object-fit:contain}
+.token .token-links b{display:block;font-size:16px}.token .token-links small{display:block;color:var(--mute);font-size:14px;margin-top:2px}
+.token p{margin:16px 0 0}
+.token .token-links .logo.dark{background:#000;border:1px solid var(--line)}.token .token-links .logo.dark img{width:26px;height:26px}
