@@ -9,11 +9,11 @@ type Link = { name: string; note: string; href: string; logo: string; dark?: boo
 const chainLinks = (ca: string): Link[] => [
   { name: 'DEX Screener', note: 'Price chart and trades', href: `https://dexscreener.com/robinhood/${ca}`, logo: '/logos/dexscreener.svg' },
   { name: 'GeckoTerminal', note: 'Price chart and pool', href: `https://www.geckoterminal.com/robinhood/tokens/${ca}`, logo: '/logos/geckoterminal.svg' },
-  { name: 'Blockscout', note: 'Explorer: holders and transfers', href: `https://robinhoodchain.blockscout.com/token/${ca}`, logo: '/logos/blockscout.png' },
+  { name: 'Blockscout', note: 'Holders and transfers', href: `https://robinhoodchain.blockscout.com/token/${ca}`, logo: '/logos/blockscout.png' },
   { name: 'Pons', note: 'Where it launched', href: `https://ponsfamily.com/launchpad/${ca}`, logo: '/logos/pons.png', dark: true },
 ]
 const accounts: Link[] = [
-  { name: `@${X_HANDLE}`, note: 'News and the same address in the bio', href: X_URL, logo: '/logos/x.svg' },
+  { name: `@${X_HANDLE}`, note: 'The official account', href: X_URL, logo: '/logos/x.svg' },
   { name: 'GitHub', note: 'The code, open source', href: REPO_URL, logo: '/logos/github.svg' },
 ]
 const Links = ({ list }: { list: Link[] }) => (

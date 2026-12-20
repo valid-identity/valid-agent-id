@@ -295,8 +295,10 @@ fieldset{border:0;margin:0 0 24px;padding:0}legend{padding:0;margin-bottom:8px;f
 .token .ca-full:focus-visible{outline:3px solid var(--lit);outline-offset:3px}.token .ca-full svg{flex:none;margin-left:auto}
 .token .ca-full code{font:600 15px/1.6 var(--mono);overflow-wrap:anywhere}
 .token h2{margin:34px 0 12px;font-size:20px}
-.token .token-links{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:10px;padding:0;margin:0;list-style:none}
-.token .token-links a{display:flex;align-items:center;gap:14px;min-height:64px;padding:12px 14px;background:var(--panel);border:1px solid var(--line);color:var(--text);text-decoration:none}
+.token .token-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:0;margin:0;list-style:none}
+@media (max-width:560px){.token .token-links{grid-template-columns:1fr}}
+.token .token-links li{display:flex}
+.token .token-links a{flex:1;display:flex;align-items:center;gap:14px;min-height:68px;padding:12px 14px;background:var(--panel);border:1px solid var(--line);color:var(--text);text-decoration:none}
 .token .token-links a:hover{border-color:var(--lit)}.token .token-links a:focus-visible{outline:3px solid var(--lit);outline-offset:2px}
 .token .token-links .logo{display:grid;place-items:center;flex:none;width:40px;height:40px;background:#fff;border-radius:8px}.token .token-links img{width:22px;height:22px;object-fit:contain}
 .token .token-links b{display:block;font-size:16px}.token .token-links small{display:block;color:var(--mute);font-size:14px;margin-top:2px}
