@@ -827,6 +827,23 @@ function sponsorChain(t) {
   return chain;
 }
 
+test("the sponsor key works as wallets export it: without 0x, or pasted with a new line", async () => {
+  const { sponsorKey, sponsoring } = await import("../src/sponsor.mjs");
+  const { sealing } = await import("../src/seal.mjs");
+  const key = generatePrivateKey();
+  const chain = { RPC_URL: "https://chain.example", SERVER_URL: "https://api.valid.test" };
+  for (const pasted of [key, key.slice(2), `${key.slice(2)}\n`, ` ${key.toUpperCase().replace("0X", "0x")} `]) {
+    const env = { ...chain, SPONSOR_KEY: pasted };
+    assert.equal(sponsorKey(env).toLowerCase(), key.toLowerCase());
+    assert.equal(privateKeyToAccount(sponsorKey(env)).address, privateKeyToAccount(key).address);
+    assert.deepEqual([sponsoring(env), sealing(env)], [true, true]);
+  }
+  for (const bad of [undefined, "", "0x1234", "not a key", `${key}00`]) {
+    const env = { ...chain, SPONSOR_KEY: bad };
+    assert.deepEqual([sponsorKey(env), sponsoring(env), sealing(env)], [null, false, false]);
+  }
+});
+
 test("the owner page learns who holds the ID token now, and a move under way never counts as moved away", async (t) => {
   const { sponsorIds } = await import("../src/sponsor.mjs");
   const chain = sponsorChain(t);

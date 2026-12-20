@@ -14,11 +14,16 @@ const PER_DAY = 100;
 const PER_RUN = 25;
 const LOST_MS = 60 * 60_000; // A transaction not in a block after an hour was dropped, and is tried again.
 const LOW_WEI = 5n * 10n ** 15n; // 0.005 ETH: hundreds of registrations at December 2026 fees.
-const KEY = /^0x[0-9a-f]{64}$/i;
 const ABI = parseAbi(["function register(string agentURI) returns (uint256)", "function transferFrom(address from, address to, uint256 tokenId)"]);
 
+// The sponsor's private key, as viem wants it. Wallets such as MetaMask export it without "0x", and a pasted
+// secret can end in a new line, so both are accepted. Null when no key is set or it isn't one.
+export const sponsorKey = (env) => {
+  const key = (env.SPONSOR_KEY ?? "").trim().replace(/^0x/i, "");
+  return /^[0-9a-f]{64}$/i.test(key) ? `0x${key}` : null;
+};
 // Off until the owner sets SPONSOR_KEY (wrangler secret put) and SERVER_URL, the address the profiles are served from.
-export const sponsoring = (env) => KEY.test(env.SPONSOR_KEY ?? "") && /^https?:\/\/[^/]+$/.test(env.SERVER_URL ?? "") && readsChain(env);
+export const sponsoring = (env) => Boolean(sponsorKey(env)) && /^https?:\/\/[^/]+$/.test(env.SERVER_URL ?? "") && readsChain(env);
 export const profileUri = (env, name) => `${env.SERVER_URL}/agents/${name}.json`;
 
 // Signs one transaction, to the registry unless "to" says otherwise. The chain is asked for the nonce and
@@ -93,7 +98,7 @@ const open = (env) => env.DB.prepare("SELECT s.*, m.wallet FROM sponsorships s J
 // Every hour, with a short wait for Robinhood Chain to put the new transactions in a block.
 export async function sponsorIds(env, now = Date.now(), wait = (ms) => new Promise((done) => setTimeout(done, ms))) {
   if (!sponsoring(env)) return;
-  const account = privateKeyToAccount(env.SPONSOR_KEY);
+  const account = privateKeyToAccount(sponsorKey(env));
   const { started } = await env.DB.prepare("SELECT COUNT(*) AS started FROM sponsorships WHERE started_at > ?").bind(now - DAY_MS).first();
   // Used at least once, on, and with no ID yet: the owner may also have registered one from their own wallet.
   const { results: due } = await env.DB.prepare(
