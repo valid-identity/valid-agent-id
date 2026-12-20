@@ -113,7 +113,7 @@ export default function Stats() {
   const [problem, setProblem] = useState('')
   useEffect(() => {
     if (!SERVER) return setProblem('The Valid server isn’t online yet, so there are no numbers to show.')
-    fetch(`${SERVER}/stats`).then((r) => (r.ok ? r.json() : Promise.reject())).then(setTotals).catch(() => setProblem('Valid didn’t answer. Try again in a minute.'))
+    fetch(`${SERVER}/stats`, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : Promise.reject())).then(setTotals).catch(() => setProblem('Valid didn’t answer. Try again in a minute.'))
   }, [])
 
   if (problem) return <section className="first stats"><div className="wrap"><p className="note" role="alert">{problem}</p></div></section>
@@ -167,7 +167,7 @@ export default function Stats() {
         </table>
       </details>
 
-      <p className="small">Live from the server’s public <a href="/docs/#api"><code>GET /stats</code></a>, updated every five minutes. Days are in UTC. Only totals: no wallet, agent or email is named, and what agents hold stays locked.</p>
+      <p className="small">Live from the server’s public <a href="/docs/#api"><code>GET /stats</code></a>, read fresh each time you open this page. Days are in UTC. Only totals: no wallet, agent or email is named, and what agents hold stays locked.</p>
     </div></section>
   )
 }
