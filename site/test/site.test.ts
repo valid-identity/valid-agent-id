@@ -12,6 +12,15 @@ test('sealed text opens with its own key only', () => {
   assert.notDeepEqual(sealed, seal('Invoice for December', mine))
 })
 
+test('opened emails keep line breaks, and lose the marks that disguise text', async () => {
+  const { createServer } = await import('vite')
+  const vite = await createServer({ cacheDir: 'node_modules/.vite-test', optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, ws: false }, appType: 'custom', logLevel: 'error' })
+  try {
+    const { tidy } = await vite.ssrLoadModule('/src/vault.ts')
+    assert.equal(tidy('one\n\ntwo\u0007\u202Egpj\r'), 'one\n\ntwogpj')
+  } finally { await vite.close() }
+})
+
 test('agent names become safe addresses', () => {
   assert.equal(toAgent('<b>Budi</b> Jr').email, 'bbudib-jr@valididentity.pro')
   assert.equal(toAgent('  ').name, 'Nova')
