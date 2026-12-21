@@ -3,6 +3,7 @@ import { ASKED } from './asked.ts'
 
 export const PAGES = [
   { path: '/', nav: '', title: 'Valid: an ID for your AI agent', description: 'Give your AI agent a separate email address, logins, 2FA codes and memory. You approve every sign-in. Works with Claude, Codex, Cursor and other MCP apps.' },
+  { path: '/try/', nav: '', foot: 'Try an inbox', title: 'Try Valid: a locked inbox, no wallet needed', description: 'Open a temporary email address, send an email to it and see what the Valid server stores. Only the key in your browser tab opens it. No wallet needed.' },
   { path: '/permissions/', nav: 'Permissions', title: 'Valid permissions: your AI agent asks, you decide', description: 'See one sign-in step by step, and what each role lets an AI agent do. Pick Assistant, Researcher, Support or Shopper, or set up a role of your own.' },
   { path: '/security/', nav: 'Security', title: 'Valid security: how your agent’s email and memory are locked', description: 'See what Valid stores, what we can read and what we can’t. Try the encryption in your browser, with X25519 and ML-KEM-768.' },
   { path: '/tools/', nav: 'Tools', title: 'The 19 MCP tools your AI agent gets from Valid', description: 'Every tool an agent can use through Valid: email, logins, 2FA sign-in, memory, new accounts and websites. No tool reveals a password.' },

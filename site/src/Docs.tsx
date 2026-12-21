@@ -24,6 +24,7 @@ const PUBLIC = [
   ['POST /claim', 'Makes a new agent. The wallet signs the name and the agent’s public keys. One agent per wallet is free. After that the answer is 402 with the packs to choose from.'],
   ['POST /payments', 'Takes a transaction hash and checks the USDG transfer on Robinhood Chain.'],
   ['POST /account/session', 'Signs the owner in to the website. The wallet signs one message that opens no email or logins and moves no money. The answer is a sign-in that lasts a day.'],
+  ['POST /try', 'A trial inbox without a wallet, for the key your browser made. It works for an hour, takes 5 emails and can’t send. GET /try/<name> lists what arrived, and GET /try/<name>/<id> returns one locked email. The Try page uses these.'],
   ['GET /account', 'For that sign-in: the agents the wallet owns, with names, addresses, ID numbers and counts. Never what is inside.'],
   ['GET /agents/<name>.json', 'The public profile of one agent in the ERC-8004 format. Once the owner registered the agent on Robinhood Chain, it lists the ID number. Anyone can read it.'],
 ]
