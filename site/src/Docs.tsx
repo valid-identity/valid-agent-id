@@ -110,7 +110,7 @@ export default function Docs() {
         <p>Start a new chat and say: “Use Valid. Who are you, and is there any new email?” Each agent is a separate entry, so one project can use just one of them.</p>
 
         <H2 id="guides" />
-        <p><a href="/guides/auspex/">Let your agent remember Auspex alerts</a>: alerts about Robinhood Chain tokens arrive in your agent’s inbox, and your agent saves them to memory.</p>
+        <p><a href="/guides/auspex/">Using Auspex alerts with Valid</a>: alerts about Robinhood Chain tokens arrive in your agent’s inbox, and your agent saves them to memory.</p>
 
         <H2 id="robinhood" />
         <p>Valid uses Robinhood Chain for three things.</p>

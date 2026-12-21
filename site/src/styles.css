@@ -317,11 +317,11 @@ fieldset{border:0;margin:0 0 24px;padding:0}legend{padding:0;margin-bottom:8px;f
 .intro .ask .ask-try{display:inline-flex;align-items:center;min-height:44px;margin-top:14px;color:var(--lit);font:500 14px/1.5 var(--mono);text-underline-offset:5px}.light .intro a:not(.btn){color:var(--deep)}
 .try-steps{list-style:decimal;padding-left:1.4em;max-width:44rem}.try-steps li{padding:4px 0 4px 6px}.try-steps li::marker{font:600 14px var(--mono)}
 .try-open .try-ways{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;margin-top:20px}.try-open .try-note{font-size:15px}
-/* Guides: the real email next to the saved note, then numbered steps with a message to copy. */
+/* Guides: the real email next to the saved note, then each place to set it up, with messages to copy. */
 .alert-pair h3{display:flex;align-items:center;gap:12px;margin-bottom:20px}.alert-pair h3 img{flex:none}.alert-pair .try-subject{margin-bottom:14px}.alert-pair .try-text{max-height:none}
-.guide-steps{counter-reset:n}.guide-steps>li{counter-increment:n;display:grid;grid-template-columns:minmax(0,20rem) minmax(0,44rem);gap:12px clamp(28px,5vw,80px);padding:28px 0;border-top:1px solid var(--line)}
-.guide-steps h3{font:600 1.15rem/1.4 var(--sans)}.guide-steps h3::before{content:counter(n) ". ";color:var(--lit)}
-.guide-steps p{color:var(--mute)}.guide-steps a{color:var(--text)}.guide-steps code{font:500 .86em/1.6 var(--mono);color:var(--text);overflow-wrap:anywhere}
+.guide-places>li{display:grid;grid-template-columns:minmax(0,20rem) minmax(0,44rem);gap:12px clamp(28px,5vw,80px);padding:28px 0;border-top:1px solid var(--line)}
+.guide-places h3{font:600 1.15rem/1.4 var(--sans)}
+.guide-places p{color:var(--mute)}.guide-places a{color:var(--text)}.guide-places code{font:500 .86em/1.6 var(--mono);color:var(--text);overflow-wrap:anywhere}
 .prompt{display:flex;align-items:flex-start;gap:12px;margin-top:16px;padding:8px 8px 8px 18px;background:var(--panel);border:1px solid var(--line)}.prompt p{flex:1;padding:10px 0;color:var(--text)}
 .prompt button{display:grid;place-items:center;flex:none;width:44px;height:44px;border:0;background:none;color:var(--lit);cursor:pointer}
-@media(max-width:900px){.guide-steps>li{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:900px){.guide-places>li{grid-template-columns:minmax(0,1fr)}}
