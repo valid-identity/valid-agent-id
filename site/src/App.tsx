@@ -6,6 +6,7 @@ import { ASKED } from './asked.ts'
 import { Brand, Social } from './Brand.tsx'
 import Docs from './Docs.tsx'
 import Field from './Field.tsx'
+import GuideAuspex from './GuideAuspex.tsx'
 import Home, { Hero } from './Home.tsx'
 import Permissions from './Permissions.tsx'
 import { PAGES, pageAt } from './meta.ts'
@@ -25,6 +26,7 @@ const VIEWS: Record<string, [title: string, lead: string, body: ComponentType]> 
   '/security/': ['You hold the only key.', 'Stored email, logins and memory are locked with keys made from your wallet and your Valid code. We have neither.', Security],
   '/tools/': ['19 tools. None of them reveal a password.', 'Valid plugs into your AI app as an MCP server, the standard way to give an AI new abilities. Your agent’s role decides which of these are switched on.', Tools],
   '/docs/': ['Docs', 'Connect an AI app, pick a role, and see what the program sends to the server.', Docs],
+  '/guides/auspex/': ['Let your agent remember Auspex alerts.', 'Auspex watches public records on Robinhood Chain. Send the alerts to your agent’s own inbox, and your AI app can read them, save them and find them again in a new chat.', GuideAuspex],
   '/account/': ['Your account', 'The agents your wallet owns. Open an agent to read the email, logins and memory. A browser that opened it before needs only your wallet. A new browser asks for the Valid code once.', Account],
   '/approve/': ['Answer your agent.', 'Questions from your agent open here, in your wallet app’s browser. Your wallet signs the answer, and your computer checks it.', Approve],
   '/stats/': ['Valid in numbers.', 'Live totals from the Valid server: the agents, what they hold, and what Valid has earned. Nobody is named.', Stats],

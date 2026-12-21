@@ -51,6 +51,7 @@ npm run demo   # in a second terminal: two sample agents on http://localhost:436
 // The list on the left. Each heading below takes its words from here, so the list and the page never disagree.
 const contents: { id: string; title: string; parts?: { id: string; title: string }[] }[] = [
   { id: 'connect', title: 'Connect an AI app' },
+  { id: 'guides', title: 'Guides' },
   { id: 'robinhood', title: 'Robinhood Chain', parts: [{ id: 'phone', title: 'Answer on your phone' }, { id: 'transfer', title: 'Hand an agent to another wallet' }] },
   { id: 'program', title: 'The Valid program' },
   { id: 'roles', title: 'Roles and access', parts: [{ id: 'custom-role', title: 'The custom role' }, { id: 'trusted', title: 'The trusted list' }] },
@@ -107,6 +108,9 @@ export default function Docs() {
         <p>Set up your agent on the <a href="/start/">sign in page</a>. At the end, your Valid page gives you one message to paste into your AI app. It works in Claude Code, Codex, Cursor and any other app that can add an MCP server. The app then adds an entry like this to the settings:</p>
         <pre><code>{SETTINGS}</code></pre>
         <p>Start a new chat and say: “Use Valid. Who are you, and is there any new email?” Each agent is a separate entry, so one project can use just one of them.</p>
+
+        <H2 id="guides" />
+        <p><a href="/guides/auspex/">Let your agent remember Auspex alerts</a>: alerts about Robinhood Chain tokens arrive in your agent’s inbox, and your agent saves them to memory.</p>
 
         <H2 id="robinhood" />
         <p>Valid uses Robinhood Chain for three things.</p>
