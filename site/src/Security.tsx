@@ -34,7 +34,7 @@ export default function Security() {
     <>
       <section className="light">
         <div className="wrap">
-          <div className="intro"><h2>Try the lock.</h2><p>Type in the first box. The text is encrypted for real, right here in your browser, with X25519 and XChaCha20-Poly1305. Nothing you type is sent anywhere.</p></div>
+          <div className="intro"><h2>Try the lock.</h2><p>Type in the first box. The text is encrypted for real, right here in your browser, with X25519 and XChaCha20-Poly1305. Nothing you type is sent anywhere. To see it with a real email, <a href="/try/">open a trial inbox</a>.</p></div>
           <TryTheLock />
         </div>
       </section>

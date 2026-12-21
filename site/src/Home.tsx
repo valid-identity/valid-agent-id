@@ -64,6 +64,7 @@ export default function Home() {
             <h2>Your AI needs a valid ID.</h2>
             <a className="btn" href="/start/">Make your first agent</a>
             <small>Your first agent is free. Signing with your wallet moves no money.</small>
+            <a className="ask-try" href="/try/">Try an inbox without a wallet</a>
           </div>
           <div>
             <p className="first-line">An email address, logins, 2FA codes and memory for your agent. You approve every sign-in.</p>

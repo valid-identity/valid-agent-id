@@ -304,3 +304,16 @@ fieldset{border:0;margin:0 0 24px;padding:0}legend{padding:0;margin-bottom:8px;f
 .token .token-links b{display:block;font-size:16px}.token .token-links small{display:block;color:var(--mute);font-size:14px;margin-top:2px}
 .token p{margin:16px 0 0}
 .token .token-links .logo.dark{background:#000;border:1px solid var(--line)}.token .token-links .logo.dark img{width:26px;height:26px}
+/* The trial inbox: the address on top, then the stored bytes next to the opened email. */
+.try-start{margin-top:26px}.btn:disabled{opacity:.55;cursor:default}
+.try-open:focus{outline:0}.try-open>p{color:var(--pale-mute);max-width:44rem;margin-top:12px}.try-open .code-box{max-width:44rem;margin:26px 0 18px}
+.try-address{font:600 clamp(.95rem,2vw,1.2rem)/1.5 var(--mono);overflow-wrap:anywhere}
+.try-sample{min-height:44px;padding:0;border:0;background:none;color:var(--deep);font:600 14px var(--mono);text-decoration:underline;text-underline-offset:5px;cursor:pointer}.try-sample:disabled{opacity:.5;cursor:default}
+.try-error{margin:18px 0 0;color:#a3230a;font-weight:600}.try-error:empty{display:none}
+.try-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:28px}.try-list button{min-height:44px;padding:0 16px;border:1.5px solid var(--pale-ink);background:none;font:500 13px var(--mono);cursor:pointer}.try-list [aria-pressed=true]{background:var(--pale-ink);color:#fff}
+.seal.try-seal{grid-template-columns:1fr 1fr;margin-top:28px}.seal.try-seal>div:first-child{background:var(--pale-ink);color:var(--led)}.seal.try-seal>div:nth-child(2){background:#fff;color:var(--pale-ink)}
+.try-more{margin-top:14px;font:500 13px var(--mono);opacity:.8}.try-subject{font-weight:650;font-size:1.25rem;overflow-wrap:anywhere}.try-from{color:var(--pale-mute);font-size:15px;margin:4px 0 16px;overflow-wrap:anywhere}.try-text{white-space:pre-wrap;overflow-wrap:anywhere;max-height:24rem;overflow-y:auto}
+@media(max-width:900px){.seal.try-seal{grid-template-columns:minmax(0,1fr)}}
+.intro .ask .ask-try{display:inline-flex;align-items:center;min-height:44px;margin-top:14px;color:var(--lit);font:500 14px/1.5 var(--mono);text-underline-offset:5px}.light .intro a:not(.btn){color:var(--deep)}
+.try-steps{list-style:decimal;padding-left:1.4em;max-width:44rem}.try-steps li{padding:4px 0 4px 6px}.try-steps li::marker{font:600 14px var(--mono)}
+.try-open .try-ways{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;margin-top:20px}.try-open .try-note{font-size:15px}

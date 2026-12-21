@@ -13,6 +13,7 @@ import { CHAIN_ID, earned, offers, paidFor, readsChain, receiptOf, sells } from 
 import { sendFromDomain } from "./provider.mjs";
 import { DAILY_REPLIES, footer, MAX_REPLY, replySubject } from "./reply.mjs";
 import { isAddress, provenSender } from "./sender.mjs";
+import { cleanTries, isTryName, listTry, receiveTry, sampleTry, startTry, storedTry, TRIES_PER_DAY } from "./tries.mjs";
 
 const KEY = /^[0-9a-f]{64}$/;
 const BOX_KEY = /^[0-9a-f]{2432}$/;
@@ -508,9 +509,29 @@ async function phonePage(request, url, env) {
 }
 
 async function hourly(env, time) {
-  for (const [part, run] of [["holder check", dailyCheck], ["sponsored IDs", sponsorIds], ["seal", sealHour], ["old phone questions", cleanApprovals]]) {
+  for (const [part, run] of [["holder check", dailyCheck], ["sponsored IDs", sponsorIds], ["seal", sealHour], ["old phone questions", cleanApprovals], ["old trial inboxes", cleanTries]]) {
     await run(env, time).catch((error) => console.error(`${part} failed`, error.message));
   }
+}
+
+// The inbox on /try/. No signature: the address is random, and what comes back is locked for the visitor's key.
+async function tryRoute(request, url, env) {
+  const [, , name, part, ...rest] = url.pathname.split("/");
+  const { method } = request;
+  if (rest.length || (name !== undefined && !isTryName(name))) return json({ error: "Not found" }, 404);
+  if (method === "POST" && name === undefined) {
+    if (!(Number(request.headers.get("content-length") ?? NaN) <= MAX_BODY_BYTES)) return json({ error: "Request is too large" }, 413);
+    if (!(await takeTurn(request, env, "try", TRIES_PER_DAY))) return json({ error: "Too many trial inboxes from this connection today. Try again tomorrow" }, 429);
+    const [status, body] = await startTry(env, await request.json().catch(() => null));
+    return json(body, status);
+  }
+  if (name && method === "POST" && part === "sample") { const [status, body] = await sampleTry(env, name); return json(body, status); }
+  if (name && method === "GET" && part === undefined) { const [status, body] = await listTry(env, name); return json(body, status); }
+  if (name && method === "GET" && UUID.test(part)) {
+    const sealed = await storedTry(env, name, part);
+    return sealed ? new Response(sealed, { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } }) : json({ error: "Not found" }, 404);
+  }
+  return json({ error: "Not found" }, 404);
 }
 
 async function route(request, env) {
@@ -521,6 +542,7 @@ async function route(request, env) {
   if (profile) return agentProfile(profile[1], env);
   if (url.pathname === "/account" || url.pathname.startsWith("/account/")) return account(request, url, env);
   if (url.pathname.startsWith("/approve/")) return phonePage(request, url, env);
+  if (url.pathname === "/try" || url.pathname.startsWith("/try/")) return tryRoute(request, url, env);
   if (url.pathname === "/telegram" && request.method === "POST") { const [status, body] = await telegramUpdate(env, request); return json(body, status); }
   const open = request.method === "POST" && { "/claim": claim, "/payments": recordPayment }[url.pathname]; // Without an address of one's own.
   const [, kind, id, ...rest] = url.pathname.split("/");
@@ -589,6 +611,10 @@ export default {
     if (message.rawSize > MAX_EMAIL_BYTES) return message.setReject("Message is too large");
     const [name, domain] = message.to.toLowerCase().split("@");
     const raw = new Uint8Array(await new Response(message.raw).arrayBuffer());
+    if (domain === env.MAIL_DOMAIN && isTryName(name)) {
+      const refused = await receiveTry(env, name, raw);
+      return refused ? message.setReject(refused) : undefined;
+    }
     // Only the proven sender can be answered. A Reply-To is free text, and could point at anyone.
     const to = provenSender(raw);
     const id = crypto.randomUUID();

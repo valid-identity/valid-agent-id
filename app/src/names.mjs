@@ -9,4 +9,4 @@ const anywhere = reserved.anywhere.map(plain);
 // Refuses names that could pass for the service itself, or that other systems treat as official
 // for a domain (whoever reads administrator@ can get a certificate for it), also when they only look like it.
 export const allowedName = (name) =>
-  typeof name === "string" && NAME.test(name) && !name.startsWith("xn--") && !exact.has(plain(name)) && !anywhere.some((word) => plain(name).includes(word));
+  typeof name === "string" && NAME.test(name) && !name.startsWith("xn--") && !name.startsWith("try-") && !exact.has(plain(name)) && !anywhere.some((word) => plain(name).includes(word));

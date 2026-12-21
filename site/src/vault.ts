@@ -68,7 +68,8 @@ export const saveRole = (keys: Keys, job: Job) => call(keys, `/settings/${SETTIN
 // ---------- Reading
 
 export type Email = { id: string; from: string; subject: string; receivedAt: number }
-const tidy = (text: string) => text.replace(/[\p{Cc}؜‎‏‪-‮⁦-⁩]/gu, '')
+// Removes control and direction marks that could disguise text. Line breaks stay.
+export const tidy = (text: string) => text.replace(/(?!\n)[\p{Cc}؜‎‏‪-‮⁦-⁩]/gu, '')
 const preview = (keys: Keys, id: string, sealed: string) => decode(open(hexToBytes(sealed), keys.boxSecret, `${id}/preview`))
 
 export async function listEmails(keys: Keys, before?: string): Promise<{ emails: Email[]; next?: string }> {
@@ -79,11 +80,9 @@ export async function listEmails(keys: Keys, before?: string): Promise<{ emails:
   return { emails, next }
 }
 
-// Shown as text only: an email is written by a stranger, so none of its HTML runs or loads here.
-export async function readEmail(keys: Keys, id: string) {
-  const answer = await call(keys, `/messages/${id}`)
-  const sealed = new Uint8Array(await answer.arrayBuffer())
-  const mail = await PostalMime.parse(open(sealed, keys.boxSecret, `${id}/raw`))
+// Shown as text only: an email is written by a stranger, so none of the HTML runs or loads here.
+export async function readable(raw: Uint8Array) {
+  const mail = await PostalMime.parse(raw as Uint8Array<ArrayBuffer>)
   const html = mail.html ? new DOMParser().parseFromString(mail.html, 'text/html').body.textContent ?? '' : ''
   return {
     from: tidy(mail.from?.address ?? ''),
@@ -92,6 +91,11 @@ export async function readEmail(keys: Keys, id: string) {
     text: tidy((mail.text?.trim() || html.trim()).replace(/\r/g, '')).replace(/\n{3,}/g, '\n\n'),
     attachments: mail.attachments.map((a, i) => tidy(a.filename ?? '') || `attachment ${i + 1}`),
   }
+}
+export async function readEmail(keys: Keys, id: string) {
+  const answer = await call(keys, `/messages/${id}`)
+  const sealed = new Uint8Array(await answer.arrayBuffer())
+  return readable(open(sealed, keys.boxSecret, `${id}/raw`))
 }
 
 // Names only. A password, 2FA key or 2FA code never reaches this page.

@@ -144,3 +144,9 @@ CREATE TABLE IF NOT EXISTS approvals (
 );
 -- Where the Telegram bot sends the links for one agent, once the owner connected it with a one-time code.
 CREATE TABLE IF NOT EXISTS couriers (mailbox TEXT PRIMARY KEY REFERENCES mailboxes(name), chat_id TEXT, code TEXT, code_at INTEGER);
+-- The inboxes of /try/ (src/tries.mjs): no wallet, one hour, then deleted. "sealed" is the whole email, locked for the
+-- key in the visitor's browser. Nothing else about an email is stored than when it arrived and how big it is.
+CREATE TABLE IF NOT EXISTS tries (name TEXT PRIMARY KEY, box_key TEXT NOT NULL, made_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS tries_by_time ON tries (made_at);
+CREATE TABLE IF NOT EXISTS try_emails (id TEXT PRIMARY KEY, inbox TEXT NOT NULL REFERENCES tries(name), received_at INTEGER NOT NULL, size INTEGER NOT NULL, sealed BLOB NOT NULL);
+CREATE INDEX IF NOT EXISTS try_emails_by_inbox ON try_emails (inbox);
